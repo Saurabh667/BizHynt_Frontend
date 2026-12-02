@@ -13,6 +13,7 @@ lerna-debug.log*
 !.env.example
 !.env.production.example
 *.local
+!.env.production
 
 # Dependencies / generated output
 node_modules/
