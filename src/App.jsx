@@ -7,6 +7,8 @@ import {
 
 import { useEffect } from "react";
 
+import Landing from "./pages/Landing";
+
 import DashboardLayout from "./components/layout/DashboardLayout";
 import ProtectedRoute from "./components/common/ProtectedRoute";
 import AdminRoleRoute from "./components/common/AdminRoleRoute";
@@ -65,7 +67,7 @@ function App() {
           path="/"
           element={
             <PublicHomeRoute>
-              <Login />
+              <Landing />
             </PublicHomeRoute>
           }
         />

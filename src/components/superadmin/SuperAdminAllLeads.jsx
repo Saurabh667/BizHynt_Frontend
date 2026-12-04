@@ -1,5 +1,5 @@
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import {
   Search, Filter, Building2, Users, TrendingUp, CheckCircle2,
@@ -39,17 +39,21 @@ function SuperAdminAllLeads() {
   const [companies, setCompanies] = useState([]);
   const [leads, setLeads] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [page, setPage] = useState(1);
+  const [pagination, setPagination] = useState({ total: 0, page: 1, pageSize: 25, totalPages: 1, hasNext: false, hasPrev: false });
+  const [serverStats, setServerStats] = useState(null);
 
   const [search, setSearch] = useState("");
   const [status, setStatus] = useState("all");
   const [source, setSource] = useState("all");
   const [companyId, setCompanyId] = useState("all");
+  const prevSearchRef = useRef("");
 
   // Companies list, used only to populate the company filter dropdown.
   useEffect(() => {
     const fetchCompanies = async () => {
       try {
-        const response = await adminService.getCompanies();
+        const response = await adminService.getCompanies({ pageSize: 100 });
         setCompanies(response.companies || []);
       } catch {
         // Non-critical — the page still works without the filter options.
@@ -63,7 +67,14 @@ function SuperAdminAllLeads() {
     try {
       setLoading(true);
       const response = await adminService.getAllLeads(params);
-      setLeads(response.leads || []);
+      const list = response.leads || [];
+      setLeads(list);
+      if (response.pagination) {
+        setPagination(response.pagination);
+      } else {
+        setPagination({ total: list.length, page: 1, pageSize: 25, totalPages: 1, hasNext: false, hasPrev: false });
+      }
+      setServerStats(response.stats || null);
     } catch (error) {
       toast.error(error.response?.data?.message || "Failed to load leads");
     } finally {
@@ -72,26 +83,32 @@ function SuperAdminAllLeads() {
   };
 
   useEffect(() => {
+    const searchChanged = prevSearchRef.current !== search;
+    prevSearchRef.current = search;
+    const delay = searchChanged ? 300 : 0;
     const timeout = setTimeout(() => {
       fetchLeads({
+        page,
+        pageSize: 25,
         search: search || undefined,
         status: status === "all" ? undefined : status,
         source: source === "all" ? undefined : source,
         companyId: companyId === "all" ? undefined : companyId,
       });
-    }, 300);
+    }, delay);
 
     return () => clearTimeout(timeout);
-  }, [search, status, source, companyId]);
+  }, [page, search, status, source, companyId]);
 
   const stats = useMemo(() => {
+    if (serverStats) return serverStats;
     const total = leads.length;
     const won = leads.filter((l) => l.status === "won").length;
     const lost = leads.filter((l) => l.status === "lost").length;
     const companiesRepresented = new Set(leads.map((l) => l.companyId)).size;
 
     return { total, won, lost, companiesRepresented };
-  }, [leads]);
+  }, [leads, serverStats]);
 
   return (
     <div className="space-y-6">
@@ -117,7 +134,10 @@ function SuperAdminAllLeads() {
             <Search size={18} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
             <input
               value={search}
-              onChange={(e) => setSearch(e.target.value)}
+              onChange={(e) => {
+                setSearch(e.target.value);
+                setPage(1);
+              }}
               placeholder="Search leads by name, email or company..."
               className="w-full rounded-xl border border-slate-200 bg-slate-50 py-3 pl-10 pr-4 text-sm outline-none focus:border-indigo-500 dark:border-slate-700 dark:bg-slate-800"
             />
@@ -127,7 +147,10 @@ function SuperAdminAllLeads() {
             <Building2 size={17} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
             <select
               value={companyId}
-              onChange={(e) => setCompanyId(e.target.value)}
+              onChange={(e) => {
+                setCompanyId(e.target.value);
+                setPage(1);
+              }}
               className="w-full appearance-none rounded-xl border border-slate-200 bg-slate-50 py-3 pl-10 pr-8 text-sm outline-none focus:border-indigo-500 dark:border-slate-700 dark:bg-slate-800 lg:w-56"
             >
               <option value="all">All Teams</option>
@@ -143,7 +166,10 @@ function SuperAdminAllLeads() {
             <Filter size={17} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
             <select
               value={status}
-              onChange={(e) => setStatus(e.target.value)}
+              onChange={(e) => {
+                setStatus(e.target.value);
+                setPage(1);
+              }}
               className="w-full appearance-none rounded-xl border border-slate-200 bg-slate-50 py-3 pl-10 pr-8 text-sm outline-none focus:border-indigo-500 dark:border-slate-700 dark:bg-slate-800 lg:w-48"
             >
               <option value="all">All statuses</option>
@@ -158,7 +184,10 @@ function SuperAdminAllLeads() {
           <div className="relative">
             <select
               value={source}
-              onChange={(e) => setSource(e.target.value)}
+              onChange={(e) => {
+                setSource(e.target.value);
+                setPage(1);
+              }}
               className="w-full appearance-none rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm outline-none focus:border-indigo-500 dark:border-slate-700 dark:bg-slate-800 lg:w-40"
             >
               <option value="all">All sources</option>
@@ -244,8 +273,32 @@ function SuperAdminAllLeads() {
         </div>
 
         {!loading && (
-          <div className="border-t border-slate-200 px-6 py-4 text-sm text-slate-500 dark:border-slate-800">
-            Showing <span className="font-semibold text-slate-700 dark:text-slate-200">{leads.length}</span> leads
+          <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-200 px-6 py-4 text-sm text-slate-500 dark:border-slate-800">
+            <span>
+              Showing <span className="font-semibold text-slate-700 dark:text-slate-200">{leads.length}</span> of{" "}
+              <span className="font-semibold text-slate-700 dark:text-slate-200">{pagination.total}</span> leads
+              {pagination.totalPages > 1 ? ` (Page ${pagination.page} of ${pagination.totalPages})` : ""}
+            </span>
+            {pagination.totalPages > 1 && (
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  disabled={!pagination.hasPrev}
+                  onClick={() => setPage((p) => Math.max(1, p - 1))}
+                  className="btn-secondary !px-3 !py-1.5 text-xs disabled:opacity-40"
+                >
+                  Previous
+                </button>
+                <button
+                  type="button"
+                  disabled={!pagination.hasNext}
+                  onClick={() => setPage((p) => p + 1)}
+                  className="btn-secondary !px-3 !py-1.5 text-xs disabled:opacity-40"
+                >
+                  Next
+                </button>
+              </div>
+            )}
           </div>
         )}
       </div>

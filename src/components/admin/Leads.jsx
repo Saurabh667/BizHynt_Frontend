@@ -7,6 +7,7 @@ import toast from "react-hot-toast";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 
 import leadService from "../../services/leadService";
+import { getDomains, getUsers } from "../../services/crmService";
 import Modal from "../common/Modal";
 import ConfirmDialog from "../common/ConfirmDialog";
 import LeadForm from "./LeadForm";
@@ -70,11 +71,17 @@ function OwnLeads({ scope = "my", setScope, isAdmin, initialStatus = "all" }) {
 
   const [leads, setLeads] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [page, setPage] = useState(1);
+  const [pagination, setPagination] = useState({ total: 0, page: 1, pageSize: 25, totalPages: 1, hasNext: false, hasPrev: false });
+  const [quickStats, setQuickStats] = useState({ total: 0, withEmail: 0, withWebsite: 0 });
+  const [domains, setDomains] = useState([]);
+  const [assigneeUsers, setAssigneeUsers] = useState([]);
 
   const [search, setSearch] = useState("");
   const [status, setStatus] = useState(initialStatus);
   const [domainFilter, setDomainFilter] = useState("all");
   const [assigneeFilter, setAssigneeFilter] = useState("all");
+  const prevSearchRef = useRef("");
 
   const [columnsOpen, setColumnsOpen] = useState(false);
   const columnsRef = useRef(null);
@@ -136,13 +143,49 @@ function OwnLeads({ scope = "my", setScope, isAdmin, initialStatus = "all" }) {
   const [deleting, setDeleting] = useState(false);
   const { user } = useAuthStore();
 
-  const fetchLeads = async () => {
+  useEffect(() => {
+    let active = true;
+    Promise.all([
+      getDomains().catch(() => ({ domains: [] })),
+      isAdmin ? getUsers().catch(() => ({ users: [] })) : Promise.resolve({ users: [] }),
+    ]).then(([domRes, userRes]) => {
+      if (!active) return;
+      setDomains((domRes?.domains || []).filter((d) => d.isActive !== false));
+      setAssigneeUsers(userRes?.users || []);
+    });
+    return () => { active = false; };
+  }, [isAdmin]);
+
+  const fetchLeads = async (targetPage = page) => {
     try {
       setLoading(true);
 
-      const response = await leadService.getLeads({ scope });
+      const response = await leadService.getLeads({
+        scope,
+        page: targetPage,
+        pageSize: 25,
+        search: search.trim() || undefined,
+        status: status === "all" ? undefined : status,
+        domainTypeId: domainFilter === "all" ? undefined : domainFilter,
+        assignedToId: assigneeFilter === "all" ? undefined : assigneeFilter,
+      });
 
-      setLeads(response.leads || response.data || []);
+      const list = response.leads || response.data || [];
+      setLeads(list);
+      if (response.pagination) {
+        setPagination(response.pagination);
+      } else {
+        setPagination({ total: list.length, page: 1, pageSize: 25, totalPages: 1, hasNext: false, hasPrev: false });
+      }
+      if (response.quickStats) {
+        setQuickStats(response.quickStats);
+      } else {
+        setQuickStats({
+          total: list.length,
+          withEmail: list.filter((lead) => hasEmail(lead.email)).length,
+          withWebsite: list.filter((lead) => hasWebsite(lead.website)).length,
+        });
+      }
     } catch (error) {
       toast.error(error.response?.data?.message || "Failed to load leads");
     } finally {
@@ -151,32 +194,25 @@ function OwnLeads({ scope = "my", setScope, isAdmin, initialStatus = "all" }) {
   };
 
   useEffect(() => {
-    fetchLeads();
-  }, [scope]);
+    const searchChanged = prevSearchRef.current !== search;
+    prevSearchRef.current = search;
+    const delay = searchChanged ? 300 : 0;
+    const timeout = setTimeout(() => {
+      fetchLeads(page);
+    }, delay);
+    return () => clearTimeout(timeout);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [scope, page, search, status, domainFilter, assigneeFilter]);
 
-  const filteredLeads = useMemo(() => {
-    return leads.filter((lead) => {
-      const searchValue = search.toLowerCase();
-
-      const matchesSearch =
-        lead.name?.toLowerCase().includes(searchValue) ||
-        lead.email?.toLowerCase().includes(searchValue) ||
-        lead.company?.toLowerCase().includes(searchValue) ||
-        lead.phone?.toLowerCase().includes(searchValue) ||
-        lead.address?.toLowerCase().includes(searchValue) ||
-        lead.primaryDomain?.toLowerCase().includes(searchValue) ||
-        lead.finalDomain?.toLowerCase().includes(searchValue) ||
-        lead.city?.toLowerCase().includes(searchValue) ||
-        lead.state?.toLowerCase().includes(searchValue);
-
-      const activeStatuses = ["new", "contacted", "replied", "interested", "meeting_scheduled", "proposal_sent", "negotiation"];
-      const matchesStatus = status === "all" || (status === "active" ? activeStatuses.includes(lead.status) : lead.status === status);
-      const matchesDomain = domainFilter === "all" || String(lead.domainTypeId || lead.domainType?.id || "") === domainFilter;
-      const matchesAssignee = assigneeFilter === "all" || (assigneeFilter === "unassigned" ? !lead.assignedToId : String(lead.assignedToId || lead.assignee?.id || "") === assigneeFilter);
-
-      return matchesSearch && matchesStatus && matchesDomain && matchesAssignee;
-    });
-  }, [leads, search, status, domainFilter, assigneeFilter]);
+  const openEditLead = async (lead) => {
+    try {
+      const response = await leadService.getLead(lead._id || lead.id);
+      setEditingLead(response.lead || lead);
+      setShowForm(true);
+    } catch (error) {
+      toast.error(error.response?.data?.message || "Failed to load lead details");
+    }
+  };
 
   const deleteLead = async () => {
     if (!deleteTarget) return;
@@ -238,9 +274,9 @@ function OwnLeads({ scope = "my", setScope, isAdmin, initialStatus = "all" }) {
   };
 
   // -------- Quick stats --------
-  const totalLeads = leads.length;
-  const leadsWithEmail = leads.filter((lead) => hasEmail(lead.email)).length;
-  const leadsWithWebsite = leads.filter((lead) => hasWebsite(lead.website)).length;
+  const totalLeads = quickStats.total;
+  const leadsWithEmail = quickStats.withEmail;
+  const leadsWithWebsite = quickStats.withWebsite;
 
   return (
     <div className="page-shell w-full min-w-0 max-w-full">
@@ -264,7 +300,10 @@ function OwnLeads({ scope = "my", setScope, isAdmin, initialStatus = "all" }) {
         ].map(([v, label]) => (
           <button
             key={v}
-            onClick={() => setScope(v)}
+            onClick={() => {
+              setPage(1);
+              setScope(v);
+            }}
             className={`min-w-0 flex-1 rounded-[8px] px-2 py-2 text-xs font-semibold transition sm:flex-none sm:px-3 sm:py-1.5 ${scope === v
               ? 'bg-slate-900 text-white dark:bg-white dark:text-slate-900'
               : 'text-slate-500 hover:bg-slate-50 dark:hover:bg-slate-800'
@@ -330,14 +369,20 @@ function OwnLeads({ scope = "my", setScope, isAdmin, initialStatus = "all" }) {
             />
             <input
               value={search}
-              onChange={(e) => setSearch(e.target.value)}
+              onChange={(e) => {
+                setSearch(e.target.value);
+                setPage(1);
+              }}
               placeholder="Search leads..."
               className="field box-border h-10 w-full min-w-0 !pl-9 pr-9 text-sm"
             />
             {search && (
               <button
                 type="button"
-                onClick={() => setSearch("")}
+                onClick={() => {
+                  setSearch("");
+                  setPage(1);
+                }}
                 aria-label="Clear search"
                 className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700 dark:hover:text-slate-200"
               >
@@ -350,7 +395,10 @@ function OwnLeads({ scope = "my", setScope, isAdmin, initialStatus = "all" }) {
           <div className="w-full min-w-0">
             <SelectField
               value={status}
-              onChange={setStatus}
+              onChange={(val) => {
+                setStatus(val);
+                setPage(1);
+              }}
               className="w-full min-w-0 text-xs sm:text-sm"
               options={[
                 { value: "all", label: "All Statuses" },
@@ -372,17 +420,14 @@ function OwnLeads({ scope = "my", setScope, isAdmin, initialStatus = "all" }) {
           <div className="w-full min-w-0">
             <SelectField
               value={domainFilter}
-              onChange={setDomainFilter}
+              onChange={(val) => {
+                setDomainFilter(val);
+                setPage(1);
+              }}
               className="w-full min-w-0 text-xs sm:text-sm"
               options={[
                 { value: "all", label: "All Domains" },
-                ...[
-                  ...new Map(
-                    leads
-                      .filter((l) => l.domainType)
-                      .map((l) => [String(l.domainType.id), l.domainType])
-                  ).values(),
-                ].map((d) => ({
+                ...domains.map((d) => ({
                   value: String(d.id),
                   label: d.name,
                 })),
@@ -395,18 +440,15 @@ function OwnLeads({ scope = "my", setScope, isAdmin, initialStatus = "all" }) {
             <div className="w-full min-w-0">
               <SelectField
                 value={assigneeFilter}
-                onChange={setAssigneeFilter}
+                onChange={(val) => {
+                  setAssigneeFilter(val);
+                  setPage(1);
+                }}
                 className="w-full min-w-0 text-xs sm:text-sm"
                 options={[
                   { value: "all", label: "All Assignees" },
                   { value: "unassigned", label: "Unassigned" },
-                  ...[
-                    ...new Map(
-                      leads
-                        .filter((l) => l.assignee)
-                        .map((l) => [String(l.assignee.id), l.assignee])
-                    ).values(),
-                  ].map((u) => ({
+                  ...assigneeUsers.map((u) => ({
                     value: String(u.id),
                     label: u.name,
                   })),
@@ -544,7 +586,7 @@ function OwnLeads({ scope = "my", setScope, isAdmin, initialStatus = "all" }) {
                     Loading leads...
                   </td>
                 </tr>
-              ) : filteredLeads.length === 0 ? (
+              ) : leads.length === 0 ? (
                 <tr>
                   <td colSpan={Math.max(visibleColumns.length, 1)} className="px-6 py-16 text-center">
                     <div className="mx-auto max-w-sm">
@@ -557,7 +599,7 @@ function OwnLeads({ scope = "my", setScope, isAdmin, initialStatus = "all" }) {
                   </td>
                 </tr>
               ) : (
-                filteredLeads.map((lead) => {
+                leads.map((lead) => {
                   const websiteUrl = getWebsiteUrl(lead.website);
                   const tz = getLeadTimeZone(lead);
 
@@ -738,8 +780,7 @@ function OwnLeads({ scope = "my", setScope, isAdmin, initialStatus = "all" }) {
                             <button
                               onClick={(e) => {
                                 e.stopPropagation();
-                                setEditingLead(lead);
-                                setShowForm(true);
+                                openEditLead(lead);
                               }}
                               title="Edit"
                               className="rounded-lg p-2 text-slate-500 hover:bg-slate-100 hover:text-indigo-600 dark:hover:bg-slate-800"
@@ -771,12 +812,34 @@ function OwnLeads({ scope = "my", setScope, isAdmin, initialStatus = "all" }) {
 
         {/* Footer */}
         {!loading && (
-          <div className="border-t border-slate-200 px-3 py-3 text-xs text-slate-500 dark:border-slate-800 sm:px-6 sm:py-4 sm:text-sm">
-            Showing{" "}
-            <span className="font-semibold text-slate-700 dark:text-slate-200">{filteredLeads.length}</span>{" "}
-            of{" "}
-            <span className="font-semibold text-slate-700 dark:text-slate-200">{leads.length}</span>{" "}
-            leads
+          <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-200 px-3 py-3 text-xs text-slate-500 dark:border-slate-800 sm:px-6 sm:py-4 sm:text-sm">
+            <span>
+              Showing{" "}
+              <span className="font-semibold text-slate-700 dark:text-slate-200">{leads.length}</span>{" "}
+              of{" "}
+              <span className="font-semibold text-slate-700 dark:text-slate-200">{pagination.total}</span>{" "}
+              leads{pagination.totalPages > 1 ? ` (Page ${pagination.page} of ${pagination.totalPages})` : ""}
+            </span>
+            {pagination.totalPages > 1 && (
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  disabled={!pagination.hasPrev}
+                  onClick={() => setPage((p) => Math.max(1, p - 1))}
+                  className="btn-secondary !px-3 !py-1.5 text-xs disabled:opacity-40"
+                >
+                  Previous
+                </button>
+                <button
+                  type="button"
+                  disabled={!pagination.hasNext}
+                  onClick={() => setPage((p) => p + 1)}
+                  className="btn-secondary !px-3 !py-1.5 text-xs disabled:opacity-40"
+                >
+                  Next
+                </button>
+              </div>
+            )}
           </div>
         )}
       </div>

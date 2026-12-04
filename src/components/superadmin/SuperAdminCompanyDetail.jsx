@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import {
   ArrowLeft, Search, Filter, Mail, User, CalendarDays, Clock3,
@@ -54,9 +54,12 @@ function SuperAdminUserDetail() {
 
   const [leads, setLeads] = useState([]);
   const [loadingLeads, setLoadingLeads] = useState(true);
+  const [page, setPage] = useState(1);
+  const [pagination, setPagination] = useState({ total: 0, page: 1, pageSize: 25, totalPages: 1, hasNext: false, hasPrev: false });
 
   const [search, setSearch] = useState("");
   const [status, setStatus] = useState("all");
+  const prevSearchRef = useRef("");
 
   const fetchProfile = async () => {
     try {
@@ -76,7 +79,13 @@ function SuperAdminUserDetail() {
     try {
       setLoadingLeads(true);
       const response = await adminService.getUserLeads(companyId, params);
-      setLeads(response.leads || []);
+      const list = response.leads || [];
+      setLeads(list);
+      if (response.pagination) {
+        setPagination(response.pagination);
+      } else {
+        setPagination({ total: list.length, page: 1, pageSize: 25, totalPages: 1, hasNext: false, hasPrev: false });
+      }
     } catch (error) {
       toast.error(error.response?.data?.message || "Failed to load leads");
     } finally {
@@ -85,21 +94,27 @@ function SuperAdminUserDetail() {
   };
 
   useEffect(() => {
+    setPage(1);
     fetchProfile();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [companyId]);
 
   useEffect(() => {
+    const searchChanged = prevSearchRef.current !== search;
+    prevSearchRef.current = search;
+    const delay = searchChanged ? 300 : 0;
     const timeout = setTimeout(() => {
       fetchLeads({
+        page,
+        pageSize: 25,
         search: search || undefined,
         status: status === "all" ? undefined : status,
       });
-    }, 300);
+    }, delay);
 
     return () => clearTimeout(timeout);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [companyId, search, status]);
+  }, [companyId, page, search, status]);
 
   const filteredCount = leads.length;
 
@@ -311,8 +326,32 @@ function SuperAdminUserDetail() {
         </table>
 
         {!loadingLeads && (
-          <div className="border-t border-slate-200 px-6 py-4 text-sm text-slate-500 dark:border-slate-800">
-            Showing <span className="font-semibold text-slate-700 dark:text-slate-200">{filteredCount}</span> leads
+          <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-200 px-6 py-4 text-sm text-slate-500 dark:border-slate-800">
+            <span>
+              Showing <span className="font-semibold text-slate-700 dark:text-slate-200">{filteredCount}</span> of{" "}
+              <span className="font-semibold text-slate-700 dark:text-slate-200">{pagination.total}</span> leads
+              {pagination.totalPages > 1 ? ` (Page ${pagination.page} of ${pagination.totalPages})` : ""}
+            </span>
+            {pagination.totalPages > 1 && (
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  disabled={!pagination.hasPrev}
+                  onClick={() => setPage((p) => Math.max(1, p - 1))}
+                  className="btn-secondary !px-3 !py-1.5 text-xs disabled:opacity-40"
+                >
+                  Previous
+                </button>
+                <button
+                  type="button"
+                  disabled={!pagination.hasNext}
+                  onClick={() => setPage((p) => p + 1)}
+                  className="btn-secondary !px-3 !py-1.5 text-xs disabled:opacity-40"
+                >
+                  Next
+                </button>
+              </div>
+            )}
           </div>
         )}
       </div>

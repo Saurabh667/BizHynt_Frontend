@@ -12,7 +12,7 @@ export const getTeam=async(id)=> (await api.get(`/teams/${id}`)).data;
 export const createTeam=async(data)=> (await api.post('/teams',data)).data;
 export const updateTeam=async(id,data)=> (await api.put(`/teams/${id}`,data)).data;
 export const assignTeamLeads=async(id,data)=> (await api.post(`/teams/${id}/assign`,data)).data;
-export const getCustomers=async()=> (await api.get('/customers')).data;
+export const getCustomers=async(params={})=> (await api.get('/customers',{params})).data;
 export const updateCustomer=async(id,data)=> (await api.patch(`/customers/${id}`,data)).data;
 export const getCustomer=async(id)=> (await api.get(`/customers/${id}`)).data;
 export const convertLead=async(id,data)=> (await api.post(`/customers/from-lead/${id}`,data)).data;

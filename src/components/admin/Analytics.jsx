@@ -54,11 +54,10 @@ function Analytics() {
       try {
         setLoading(true);
 
-        const statsResponse =
-          await leadService.getStats();
-
-        const advancedResponse =
-          await leadService.getAdvancedAnalytics();
+        const [statsResponse, advancedResponse] = await Promise.all([
+          leadService.getStats(),
+          leadService.getAdvancedAnalytics(),
+        ]);
 
         setStats(
           statsResponse?.stats || {

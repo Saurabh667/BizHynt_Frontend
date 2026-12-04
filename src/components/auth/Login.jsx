@@ -302,6 +302,16 @@ function Login() {
                   "Sign In"
                 )}
               </button>
+              {/* Get an Account */}
+<div className="mt-5 border-t border-slate-200 pt-5 text-center dark:border-slate-700">
+  <p className="text-sm text-slate-500 dark:text-slate-400">
+    Don't have an account yet?
+  </p>
+
+ <a href="/#contact" className="text-sm font-semibold text-violet-600 hover:underline">
+  Get an Account →
+</a>
+</div>
             </form>
 
             {/* Footer */}

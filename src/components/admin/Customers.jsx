@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import {
   Search,
@@ -24,16 +24,29 @@ export default function Customers() {
   const [rows, setRows] = useState([]);
   const [selected, setSelected] = useState(null);
   const [search, setSearch] = useState("");
+  const [page, setPage] = useState(1);
+  const [pagination, setPagination] = useState({ total: 0, page: 1, pageSize: 25, totalPages: 1, hasNext: false, hasPrev: false });
   const [editing, setEditing] = useState(false);
   const [form, setForm] = useState({});
   const [loading, setLoading] = useState(true);
+  const prevSearchRef = useRef("");
 
-  const load = async () => {
+  const load = async (targetPage = page) => {
     try {
       setLoading(true);
 
-      const r = await getCustomers();
-      setRows(r.customers || []);
+      const r = await getCustomers({
+        search: search.trim() || undefined,
+        page: targetPage,
+        pageSize: 25,
+      });
+      const list = r.customers || [];
+      setRows(list);
+      if (r.pagination) {
+        setPagination(r.pagination);
+      } else {
+        setPagination({ total: list.length, page: 1, pageSize: 25, totalPages: 1, hasNext: false, hasPrev: false });
+      }
     } catch (e) {
       toast.error(
         e.response?.data?.message || "Failed to load customers"
@@ -44,21 +57,17 @@ export default function Customers() {
   };
 
   useEffect(() => {
-    load();
-  }, []);
+    const searchChanged = prevSearchRef.current !== search;
+    prevSearchRef.current = search;
+    const delay = searchChanged ? 300 : 0;
+    const timeout = setTimeout(() => {
+      load(page);
+    }, delay);
+    return () => clearTimeout(timeout);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [page, search]);
 
-  const visible = useMemo(
-    () =>
-      rows.filter(
-        (c) =>
-          !search ||
-          `${c.lead?.name || ""} ${c.lead?.email || ""} ${c.lead?.domainType?.name || ""
-            } ${c.owner?.name || ""} ${c.requirement || ""}`
-            .toLowerCase()
-            .includes(search.toLowerCase())
-      ),
-    [rows, search]
-  );
+  const visible = rows;
 
   const open = async (id) => {
     try {
@@ -119,7 +128,10 @@ export default function Customers() {
 
           <input
             value={search}
-            onChange={(e) => setSearch(e.target.value)}
+            onChange={(e) => {
+              setSearch(e.target.value);
+              setPage(1);
+            }}
             placeholder="Search customers, owner, domain or requirement…"
             className="field w-full !pl-9"
           />
@@ -127,7 +139,7 @@ export default function Customers() {
         </div>
 
         <div className="ml-auto text-xs font-medium text-slate-500">
-          {visible.length} customer{visible.length === 1 ? "" : "s"}
+          {pagination.total} customer{pagination.total === 1 ? "" : "s"}
         </div>
       </div>
 
@@ -270,6 +282,33 @@ export default function Customers() {
             <b>No customers found</b>
 
             <span>Converted leads will appear here.</span>
+          </div>
+        )}
+
+        {!loading && pagination.totalPages > 1 && (
+          <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-200 px-4 py-3 text-xs text-slate-500 dark:border-slate-800">
+            <span>
+              Page <span className="font-semibold text-slate-700 dark:text-slate-200">{pagination.page}</span> of{" "}
+              <span className="font-semibold text-slate-700 dark:text-slate-200">{pagination.totalPages}</span>
+            </span>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                disabled={!pagination.hasPrev}
+                onClick={() => setPage((p) => Math.max(1, p - 1))}
+                className="btn-secondary !px-3 !py-1.5 text-xs disabled:opacity-40"
+              >
+                Previous
+              </button>
+              <button
+                type="button"
+                disabled={!pagination.hasNext}
+                onClick={() => setPage((p) => p + 1)}
+                className="btn-secondary !px-3 !py-1.5 text-xs disabled:opacity-40"
+              >
+                Next
+              </button>
+            </div>
           </div>
         )}
       </div>

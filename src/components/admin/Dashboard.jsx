@@ -67,13 +67,20 @@ function Dashboard() {
       try {
         setLoading(true);
 
-        const [dashboard, dashboardResponse, leadsResponse] =
+        const [dashboard, dashboardResponse, overviewResponse] =
           await Promise.all([
             leadService.getDashboardStats(),
             leadService.getStats(),
-            leadService.getLeads(isSuperAdmin ? { scope: "all" } : undefined),
+            isSuperAdmin
+              ? adminService.getOverview().catch((e) => {
+                  toast.error(
+                    e.response?.data?.message ||
+                      "Failed to load workspace overview"
+                  );
+                  return null;
+                })
+              : Promise.resolve(null),
           ]);
-
 
         // Dashboard statistics
         setStats(
@@ -86,50 +93,12 @@ function Dashboard() {
           }
         );
 
+        setConversionTrend(dashboard.conversionTrend || []);
+        setRecentLeads(dashboard.recentLeads || []);
 
-        setConversionTrend(
-          dashboard.conversionTrend || []
-        );
-
-
-        const leads =
-          leadsResponse.leads ||
-          leadsResponse.data ||
-          [];
-
-        const now = new Date();
-
-        // Start of today
-        const today = new Date(now);
-        today.setHours(0, 0, 0, 0);
-
-        // 7 days ago
-        const sevenDaysAgo = new Date(today);
-        sevenDaysAgo.setDate(
-          sevenDaysAgo.getDate() - 6
-        );
-
-        const recent = leads
-          .filter((lead) => {
-            if (!lead.createdAt) return false;
-
-            const createdAt = new Date(
-              lead.createdAt
-            );
-
-            return (
-              createdAt >= sevenDaysAgo &&
-              createdAt <= now
-            );
-          })
-          .sort(
-            (a, b) =>
-              new Date(b.createdAt) -
-              new Date(a.createdAt)
-          )
-          .slice(0, 5);
-
-        setRecentLeads(recent);
+        if (overviewResponse?.overview) {
+          setOverview(overviewResponse.overview);
+        }
       } catch (error) {
         console.error(error);
 
@@ -143,20 +112,6 @@ function Dashboard() {
     };
 
     loadDashboard();
-  }, []);
-
-  useEffect(() => {
-    if (!isSuperAdmin) return;
-
-    adminService
-      .getOverview()
-      .then((r) => setOverview(r.overview))
-      .catch((e) =>
-        toast.error(
-          e.response?.data?.message ||
-          "Failed to load workspace overview"
-        )
-      );
   }, [isSuperAdmin]);
 
 

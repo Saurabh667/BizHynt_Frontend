@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { Search, Building2, ArrowRight, UserPlus } from "lucide-react";
 import toast from "react-hot-toast";
@@ -20,16 +20,29 @@ function SuperAdminCompanies() {
   const [companies, setCompanies] = useState([]);
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState("");
+  const [page, setPage] = useState(1);
+  const [pagination, setPagination] = useState({ total: 0, page: 1, pageSize: 50, totalPages: 1, hasNext: false, hasPrev: false });
+  const isFirstLoad = useRef(true);
   const [deactivate,setDeactivate]=useState(null);
   const [impact,setImpact]=useState(null);
   const [strategy,setStrategy]=useState("unassign");
   const [replacement,setReplacement]=useState("");
 
-  const fetchCompanies = async (searchValue) => {
+  const fetchCompanies = async (searchValue, targetPage = page) => {
     try {
       setLoading(true);
-      const response = await adminService.getCompanies({ search: searchValue || undefined });
+      const response = await adminService.getCompanies({
+        search: searchValue || undefined,
+        page: targetPage,
+        pageSize: 50,
+      });
       setCompanies(response.companies || []);
+      if (response.pagination) {
+        setPagination(response.pagination);
+      } else {
+        const list = response.companies || [];
+        setPagination({ total: list.length, page: 1, pageSize: 50, totalPages: 1, hasNext: false, hasPrev: false });
+      }
     } catch (error) {
       toast.error(error.response?.data?.message || "Failed to load companies");
     } finally {
@@ -38,17 +51,18 @@ function SuperAdminCompanies() {
   };
 
   useEffect(() => {
-    fetchCompanies();
-  }, []);
-
-  useEffect(() => {
+    if (isFirstLoad.current) {
+      isFirstLoad.current = false;
+      fetchCompanies(search, page);
+      return;
+    }
     const timeout = setTimeout(() => {
-      fetchCompanies(search);
+      fetchCompanies(search, page);
     }, 350);
 
     return () => clearTimeout(timeout);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [search]);
+  }, [search, page]);
 
   return (
     <div className="page-shell">
@@ -67,7 +81,10 @@ function SuperAdminCompanies() {
           <Search size={18} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
           <input
             value={search}
-            onChange={(e) => setSearch(e.target.value)}
+            onChange={(e) => {
+              setSearch(e.target.value);
+              setPage(1);
+            }}
             placeholder="Search by user name, contact name or email..."
             className="field w-full !pl-9"
           />
@@ -155,8 +172,32 @@ function SuperAdminCompanies() {
         </table></div>
 
         {!loading && (
-          <div className="border-t border-slate-100 px-4 py-3 text-xs text-slate-500 dark:border-slate-800">
-            Showing <span className="font-semibold text-slate-700 dark:text-slate-200">{companies.length}</span> users
+          <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 px-4 py-3 text-xs text-slate-500 dark:border-slate-800">
+            <span>
+              Showing <span className="font-semibold text-slate-700 dark:text-slate-200">{companies.length}</span> of{" "}
+              <span className="font-semibold text-slate-700 dark:text-slate-200">{pagination.total}</span> users
+              {pagination.totalPages > 1 ? ` (Page ${pagination.page} of ${pagination.totalPages})` : ""}
+            </span>
+            {pagination.totalPages > 1 && (
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  disabled={!pagination.hasPrev}
+                  onClick={() => setPage((p) => Math.max(1, p - 1))}
+                  className="btn-secondary !px-3 !py-1.5 text-xs disabled:opacity-40"
+                >
+                  Previous
+                </button>
+                <button
+                  type="button"
+                  disabled={!pagination.hasNext}
+                  onClick={() => setPage((p) => p + 1)}
+                  className="btn-secondary !px-3 !py-1.5 text-xs disabled:opacity-40"
+                >
+                  Next
+                </button>
+              </div>
+            )}
           </div>
         )}
       </div>
