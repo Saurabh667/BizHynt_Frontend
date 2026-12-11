@@ -9,7 +9,14 @@ const login = async (data) => {
   return response.data;
 };
 
+const googleLogin = async (credential) => {
+  const response = await api.post(
+    "/auth/google/",
+    { credential }
+  );
 
+  return response.data;
+};
 
 const register = async (data) => {
   const response = await api.post(
@@ -28,6 +35,7 @@ const getMe = async () => {
 
 const authService = {
   login,
+  googleLogin,
   register,
   getMe,
 };

@@ -7,6 +7,22 @@ import authService from "../services/authService";
 const storedToken =
   localStorage.getItem("leadflow_token");
 
+const persistAuthSession = (set, response) => {
+  localStorage.setItem(
+    "leadflow_token",
+    response.token
+  );
+
+  set({
+    user: response.user,
+    token: response.token,
+    loading: false,
+    initialized: true,
+  });
+
+  return response;
+};
+
 const useAuthStore = create((set) => ({
   user: null,
 
@@ -23,19 +39,26 @@ const useAuthStore = create((set) => ({
       const response =
         await authService.login(data);
 
-      localStorage.setItem(
-        "leadflow_token",
-        response.token
-      );
+      return persistAuthSession(set, response);
 
+    } catch (error) {
       set({
-        user: response.user,
-        token: response.token,
         loading: false,
         initialized: true,
       });
 
-      return response;
+      throw error;
+    }
+  },
+
+  googleLogin: async (credential) => {
+    set({ loading: true });
+
+    try {
+      const response =
+        await authService.googleLogin(credential);
+
+      return persistAuthSession(set, response);
 
     } catch (error) {
       set({
