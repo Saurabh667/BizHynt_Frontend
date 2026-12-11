@@ -428,57 +428,6 @@ function Login() {
               <div className="h-px flex-1 bg-slate-200 dark:bg-slate-700" />
             </div>
 
-            {/* Continue with Google */}
-            <div className="space-y-2.5">
-              {isGoogleConfigured && !gisScriptFailed ? (
-                <div className="relative flex w-full justify-center overflow-hidden">
-                  <div
-                    ref={googleButtonRef}
-                    className={`flex min-h-[44px] w-full items-center justify-center transition-opacity ${
-                      isBusy ? "pointer-events-none opacity-50" : "opacity-100"
-                    }`}
-                  />
-                  {googleLoading && (
-                    <div className="absolute inset-0 flex items-center justify-center gap-2 rounded-lg bg-white/85 text-sm font-semibold text-[#0B1528] dark:bg-slate-900/85 dark:text-white">
-                      <span className="h-4 w-4 animate-spin rounded-full border-2 border-[#2563EB]/30 border-t-[#2563EB]" />
-                      Signing in with Google...
-                    </div>
-                  )}
-                </div>
-              ) : (
-                <button
-                  type="button"
-                  disabled={isBusy}
-                  onClick={() => {
-                    const msg = gisScriptFailed
-                      ? "Unable to load Google Sign-In. Please check your network or disable blockers and refresh."
-                      : "Google Sign-In is not configured yet. Please set VITE_GOOGLE_CLIENT_ID.";
-                    setGoogleError(msg);
-                    toast.error(msg);
-                  }}
-                  className="flex h-11 w-full items-center justify-center gap-2.5 rounded-xl border border-slate-200 bg-white px-4 text-sm font-semibold text-[#0B1528] shadow-xs transition hover:border-slate-300 hover:bg-slate-50 focus:outline-none focus:ring-4 focus:ring-[#2563EB]/10 disabled:cursor-not-allowed disabled:opacity-60 dark:border-slate-700 dark:bg-slate-950 dark:text-white dark:hover:bg-slate-800"
-                >
-                  <GoogleIcon />
-                  Continue with Google
-                </button>
-              )}
-
-              {googleError && (
-                <p
-                  role="alert"
-                  className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-center text-xs font-medium text-red-600 dark:border-red-900/50 dark:bg-red-950/30 dark:text-red-400"
-                >
-                  {googleError}
-                </p>
-              )}
-            </div>
-
-            {/* New user note */}
-            <div className="mt-5 border-t border-slate-200 pt-4 text-center dark:border-slate-700">
-              <p className="text-xs leading-5 text-slate-500 dark:text-slate-400">
-                New to BizHynt? Use <span className="font-semibold text-[#0B1528] dark:text-slate-200">Continue with Google</span> above to create your workspace account automatically.
-              </p>
-            </div>
 
             {/* Footer */}
             <p className="mt-6 text-center text-[11px] text-slate-400">
