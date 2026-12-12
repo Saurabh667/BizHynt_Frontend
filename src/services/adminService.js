@@ -35,6 +35,36 @@ const getAllLeads = async (params = {}) => {
 
 const getAuditLogs=async(params={})=>(await api.get("/admin/audit-logs",{params})).data;
 
+const getLeadLimits = async (params = {}) => {
+  const response = await api.get("/admin/lead-limits", { params });
+  return response.data;
+};
+
+const getUserLeadLimit = async (userId) => {
+  const response = await api.get(`/admin/lead-limits/${userId}`);
+  return response.data;
+};
+
+const updateUserLeadLimit = async (userId, weeklyLimit) => {
+  const response = await api.patch(`/admin/lead-limits/${userId}`, { weeklyLimit });
+  return response.data;
+};
+
+const getDefaultLeadLimit = async () => {
+  const response = await api.get("/admin/lead-limits/default");
+  return response.data;
+};
+
+const updateDefaultLeadLimit = async (defaultWeeklyLimit) => {
+  const response = await api.patch("/admin/lead-limits/default", { defaultWeeklyLimit });
+  return response.data;
+};
+
+const getLeadUsageStats = async () => {
+  const response = await api.get("/admin/lead-usage");
+  return response.data;
+};
+
 const getUserProfile=getCompanyProfile;
 const getUserLeads=getCompanyLeads;
 const getUserLeadDetail=getCompanyLeadDetail;
@@ -50,6 +80,12 @@ const adminService = {
   getCompanyProfile,
   getCompanyLeads,
   getCompanyLeadDetail,
+  getLeadLimits,
+  getUserLeadLimit,
+  updateUserLeadLimit,
+  getDefaultLeadLimit,
+  updateDefaultLeadLimit,
+  getLeadUsageStats,
 };
 
 export default adminService;

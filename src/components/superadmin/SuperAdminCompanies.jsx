@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
-import { Search, Building2, ArrowRight, UserPlus } from "lucide-react";
+import { Search, Building2, ArrowRight, UserPlus, Gauge } from "lucide-react";
 import toast from "react-hot-toast";
 
 import adminService from "../../services/adminService";
@@ -71,9 +71,16 @@ function SuperAdminCompanies() {
           <div className="eyebrow">Access management</div><h1 className="page-title">Users</h1>
           <p className="page-description">Every registered user on the platform.</p>
         </div>
-        <Link to="/admin/users/register" className="btn-primary">
-          <UserPlus size={17} /> Register User
-        </Link>
+        <div className="flex flex-wrap items-center gap-2">
+          {me?.role === "super_admin" && (
+            <Link to="/admin/lead-limits" className="btn-secondary">
+              <Gauge size={17} /> Lead Limits
+            </Link>
+          )}
+          <Link to="/admin/users/register" className="btn-primary">
+            <UserPlus size={17} /> Register User
+          </Link>
+        </div>
       </div>
 
       <div className="toolbar">

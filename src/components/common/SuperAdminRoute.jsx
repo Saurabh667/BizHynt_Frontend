@@ -11,11 +11,11 @@ function SuperAdminRoute({ children }) {
   }
 
   if (!token) {
-    return <Navigate to="/super-admin/login" replace />;
+    return <Navigate to="/login" replace />;
   }
 
-  if (user && user.role !== "super_admin") {
-    return <Navigate to="/admin" replace />;
+  if (!user || user.role !== "super_admin") {
+    return <Navigate to="/admin/dashboard" replace />;
   }
 
   return children;

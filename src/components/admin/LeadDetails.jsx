@@ -280,6 +280,14 @@ function LeadDetails() {
   const [transferTo, setTransferTo] = useState("");
   const [assignmentBusy, setAssignmentBusy] = useState(false);
   const [confirmUnassign, setConfirmUnassign] = useState(false);
+  const [enriching, setEnriching] = useState(false);
+
+  const mergeLeadUpdate = (nextLead) => {
+    setLead((prev) => ({
+      ...nextLead,
+      liveGoogleData: nextLead?.liveGoogleData ?? prev?.liveGoogleData ?? null,
+    }));
+  };
 
   const fetchLead = async () => {
     try {
@@ -300,6 +308,33 @@ function LeadDetails() {
 
   const loadEligible = async () => { try { const r = await leadService.getEligibleAssignees(id); setEligibleUsers(r.users || []) } catch { setEligibleUsers([]) } };
   useEffect(() => { if (lead?.id) loadEligible() }, [lead?.id, lead?.domainTypeId, lead?.assignedToId]);
+
+  useEffect(() => {
+    if (!lead?.id) return undefined;
+    if (lead.enrichmentStatus !== "pending" && lead.enrichmentStatus !== "processing") {
+      return undefined;
+    }
+    const timer = setTimeout(() => {
+      leadService.getLeadById(id, { refreshGoogle: false }).then((res) => {
+        if (res?.lead) mergeLeadUpdate(res.lead);
+      }).catch(() => {});
+    }, 2500);
+    return () => clearTimeout(timer);
+  }, [id, lead?.id, lead?.enrichmentStatus]);
+
+  const handleEnrichWebsite = async (force = false) => {
+    if (!lead?.website || enriching || lead?.enrichmentStatus === "processing") return;
+    try {
+      setEnriching(true);
+      const res = await leadService.enrichLead(id, { force });
+      if (res?.lead) mergeLeadUpdate(res.lead);
+      toast.success(res?.message || "Website analysis updated");
+    } catch (error) {
+      toast.error(error.response?.data?.message || "Website enrichment failed");
+    } finally {
+      setEnriching(false);
+    }
+  };
   const handleAssign = async () => { if (!transferTo) return toast.error("Select a user"); try { setAssignmentBusy(true); await leadService.assignLead(id, Number(transferTo)); toast.success("Lead assigned"); setTransferTo(""); await fetchLead() } catch (e) { toast.error(e.response?.data?.message || "Assignment failed") } finally { setAssignmentBusy(false) } };
   const handleTransfer = async () => { if (!transferTo) return toast.error("Select a user"); try { setAssignmentBusy(true); await leadService.transferLead(id, Number(transferTo)); toast.success("Lead transferred"); setTransferTo(""); await fetchLead() } catch (e) { toast.error(e.response?.data?.message || "Transfer failed") } finally { setAssignmentBusy(false) } };
   const handleUnassign = async () => { try { setAssignmentBusy(true); await leadService.unassignLead(id); toast.success("Lead unassigned"); setConfirmUnassign(false); await fetchLead() } catch (e) { toast.error(e.response?.data?.message || "Unassign failed") } finally { setAssignmentBusy(false) } };
@@ -351,7 +386,7 @@ function LeadDetails() {
         dueDate: newFollowUpDate,
         note: finalNote,
       });
-      setLead(response.lead);
+      mergeLeadUpdate(response.lead);
       setNewFollowUpDate("");
       setNewFollowUpNote("");
       setNewFollowUpChannel("");
@@ -369,7 +404,7 @@ function LeadDetails() {
     try {
       setFollowUpActionId(followUp._id);
       const response = await leadService.updateFollowUpStatus(id, followUp._id, nextStatus);
-      setLead(response.lead);
+      mergeLeadUpdate(response.lead);
     } catch (error) {
       console.error("Failed to update follow-up:", error);
       toast.error(error.response?.data?.message || "Failed to update follow-up");
@@ -395,7 +430,7 @@ function LeadDetails() {
                 try {
                   setFollowUpActionId(followUpId);
                   const response = await leadService.deleteFollowUpEntry(id, followUpId);
-                  setLead(response.lead);
+                  mergeLeadUpdate(response.lead);
                   toast.success("Follow-up deleted successfully");
                 } catch (error) {
                   console.error("Failed to delete follow-up:", error);
@@ -471,7 +506,7 @@ function LeadDetails() {
     try {
       setUpdatingStatus(true);
       const response = await leadService.updateLeadStatus(id, status);
-      setLead(response.lead);
+      mergeLeadUpdate(response.lead);
       toast.success(`Lead status changed to ${STATUS_LABELS[status]}`);
     } catch (error) {
       console.error("Failed to update status:", error);
@@ -491,7 +526,7 @@ function LeadDetails() {
     try {
       setSavingLostReason(true);
       const response = await leadService.updateLeadStatus(id, "lost", selectedLostReason);
-      setLead(response.lead);
+      mergeLeadUpdate(response.lead);
       setShowLostReasonModal(false);
       setSelectedLostReason("");
       toast.success("Lead marked as lost");
@@ -508,7 +543,7 @@ function LeadDetails() {
     try {
       setSavingNote(true);
       const response = await leadService.addNote(id, note);
-      setLead(response.lead);
+      mergeLeadUpdate(response.lead);
       setNote("");
       toast.success("Note added successfully");
     } catch (error) {
@@ -537,7 +572,7 @@ function LeadDetails() {
                 try {
                   setDeletingNote(noteId);
                   const response = await leadService.deleteNote(lead._id, noteId);
-                  setLead(response.lead);
+                  mergeLeadUpdate(response.lead);
                   toast.success("Note deleted successfully", { id: loadingToast });
                 } catch (error) {
                   toast.error(error.response?.data?.message || "Failed to delete note", { id: loadingToast });
@@ -663,7 +698,7 @@ function LeadDetails() {
                   {lead.creationMethod && (
                     <>
                       <span className="text-gray-300 dark:text-gray-700">•</span>
-                      <span>{({ manual: "Added manually", excel_import: "Imported from Excel", api_import: "Imported via API", public_form: "Added from public form" })[lead.creationMethod] || lead.creationMethod}</span>
+                      <span>{({ manual: "Added manually", excel_import: "Imported from Excel", api_import: "Imported via API", public_form: "Added from public form", google_places: "Discovered via Google Places" })[lead.creationMethod] || lead.creationMethod}</span>
                     </>
                   )}
                   {lead.creator?.name && (
@@ -680,7 +715,7 @@ function LeadDetails() {
 
           <div className="relative mt-6 grid gap-3 border-t border-gray-100 pt-6 dark:border-gray-800 sm:grid-cols-4">
             <ContactChip icon={<Mail size={17} />} tone="blue" label="Email" value={lead.email || "Not provided"} />
-            <ContactChip icon={<Phone size={17} />} tone="green" label="Phone" value={lead.phone || "Not provided"} />
+            <ContactChip icon={<Phone size={17} />} tone="green" label="Phone" value={lead.phone || lead.liveGoogleData?.phone || "Not provided"} />
             <ContactChip icon={<Building2 size={17} />} tone="purple" label="Company" value={lead.company || "Not provided"} />
             <ContactChip icon={<Share2 size={17} />} tone="purple" label="Source" value={lead.source || "Not provided"} />
           </div>
@@ -796,13 +831,13 @@ function LeadDetails() {
         {true && (
           <>
             {/* Business Information */}
-            {(lead.company || lead.address || lead.website || lead.websiteStatus || lead.primaryDomain || lead.finalDomain || lead.country || lead.state || lead.city || lead.pincode) && (
+            {(lead.company || lead.address || lead.liveGoogleData?.formattedAddress || lead.website || lead.websiteStatus || lead.primaryDomain || lead.finalDomain || lead.country || lead.state || lead.city || lead.pincode) && (
               <SectionCard icon={<Building2 size={17} />} title="Business Information">
                 <div className="grid gap-6 sm:grid-cols-2 lg:grid-cols-3">
                   <Field label="Business Name" value={lead.name} />
-                  <Field label="Phone" value={lead.phone} />
+                  <Field label="Phone" value={lead.phone || lead.liveGoogleData?.phone} />
                   <Field label="Email" value={lead.email} />
-                  <Field label="Address" value={lead.address} />
+                  <Field label="Address" value={lead.address || lead.liveGoogleData?.formattedAddress} />
                   <Field label="Primary Domain / Sector" value={lead.primaryDomain} />
                   <Field label="Final Domain / Sub-sector" value={lead.finalDomain} />
                   <Field label="Country" value={lead.country} />
@@ -821,8 +856,61 @@ function LeadDetails() {
             )}
 
             {/* Website Analysis */}
-            {(lead.https || lead.mobileResponsive || lead.pageSpeed || lead.outdatedIndicators || lead.leadScore) && (
-              <SectionCard icon={<Gauge size={17} />} title="Website Analysis" subtitle="Audit data pulled in from the leads spreadsheet.">
+            {(lead.website || lead.https || lead.mobileResponsive || lead.pageSpeed || lead.outdatedIndicators || lead.leadScore || lead.enrichmentStatus) && (
+              <SectionCard
+                icon={<Gauge size={17} />}
+                title="Website Analysis"
+                subtitle={
+                  lead.enrichmentStatus === "pending" || lead.enrichmentStatus === "processing"
+                    ? "Analyzing business website in the background..."
+                    : lead.enrichedAt
+                      ? `Last analyzed ${new Date(lead.enrichedAt).toLocaleString("en-IN")}`
+                      : "First-party website audit and lead scoring."
+                }
+              >
+                <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="text-xs font-semibold uppercase tracking-wide text-slate-400">
+                      Enrichment Status:
+                    </span>
+                    <span
+                      className={`inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-semibold capitalize ${
+                        lead.enrichmentStatus === "completed"
+                          ? "bg-emerald-100 text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-300"
+                          : lead.enrichmentStatus === "failed"
+                            ? "bg-red-100 text-red-700 dark:bg-red-500/15 dark:text-red-300"
+                            : lead.enrichmentStatus === "pending" || lead.enrichmentStatus === "processing"
+                              ? "bg-blue-100 text-blue-700 dark:bg-blue-500/15 dark:text-blue-300"
+                              : "bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300"
+                      }`}
+                    >
+                      {lead.enrichmentStatus || "Not run"}
+                    </span>
+                    {lead.enrichmentError && (
+                      <span className="text-xs text-red-600 dark:text-red-400">
+                        {lead.enrichmentError}
+                      </span>
+                    )}
+                  </div>
+
+                  {lead.website && (
+                    <button
+                      type="button"
+                      disabled={enriching || lead.enrichmentStatus === "processing"}
+                      onClick={() => handleEnrichWebsite(lead.enrichmentStatus === "completed")}
+                      className="btn-secondary !min-h-[2rem] !px-3 !py-1 text-xs"
+                    >
+                      {enriching || lead.enrichmentStatus === "processing"
+                        ? "Analyzing..."
+                        : lead.enrichmentStatus === "failed"
+                          ? "Retry Analysis"
+                          : lead.enrichmentStatus === "completed"
+                            ? "Re-analyze Website"
+                            : "Analyze Website"}
+                    </button>
+                  )}
+                </div>
+
                 <div className="grid gap-6 sm:grid-cols-2 lg:grid-cols-3">
                   <Field label="HTTPS" value={lead.https} />
                   <Field label="Mobile Responsive" value={lead.mobileResponsive} />
@@ -833,20 +921,39 @@ function LeadDetails() {
               </SectionCard>
             )}
 
-            {/* Google Information */}
-            {(lead.googleRating || lead.googleReviewCount || lead.googleReviewsUrl || lead.googleMapsUrl) && (
-              <SectionCard icon={<Star size={17} />} title="Google Information">
+            {/* Google Information (stored or live-hydrated via Place ID) */}
+            {(lead.googleRating || lead.googleReviewCount || lead.googleReviewsUrl || lead.googleMapsUrl || lead.liveGoogleData) && (
+              <SectionCard
+                icon={<Star size={17} />}
+                title="Google Information"
+                subtitle={lead.liveGoogleData ? "Live data hydrated via Google Place ID · Powered by Google" : undefined}
+              >
                 <div className="grid gap-6 sm:grid-cols-2 lg:grid-cols-3">
-                  <Field label="Google Rating" value={lead.googleRating} />
-                  <Field label="Review Count" value={lead.googleReviewCount} />
+                  <Field label="Google Rating" value={lead.liveGoogleData?.googleRating ?? lead.googleRating} />
+                  <Field label="Review Count" value={lead.liveGoogleData?.googleReviewCount ?? lead.googleReviewCount} />
+                  {lead.googlePlaceId && <Field label="Google Place ID" value={lead.googlePlaceId} />}
+                  {lead.liveGoogleData?.formattedAddress && !lead.address && (
+                    <Field label="Google Address (Live)" value={lead.liveGoogleData.formattedAddress} />
+                  )}
+                  {lead.liveGoogleData?.phone && !lead.phone && (
+                    <Field label="Google Phone (Live)" value={lead.liveGoogleData.phone} />
+                  )}
+                  {lead.liveGoogleData?.businessStatus && (
+                    <Field label="Business Status" value={lead.liveGoogleData.businessStatus} />
+                  )}
                 </div>
-                {(lead.googleReviewsUrl || lead.googleMapsUrl) && (
+                {(lead.googleReviewsUrl || lead.googleMapsUrl || lead.liveGoogleData?.googleMapsUrl) && (
                   <div className="mt-5 grid gap-3 sm:grid-cols-2">
                     {lead.googleReviewsUrl && (
                       <LinkTile icon={<Star size={17} />} tone="indigo" label="Google Reviews" href={lead.googleReviewsUrl} />
                     )}
-                    {lead.googleMapsUrl && (
-                      <LinkTile icon={<MapPinned size={17} />} tone="indigo" label="Google Maps" href={lead.googleMapsUrl} />
+                    {(lead.liveGoogleData?.googleMapsUrl || lead.googleMapsUrl) && (
+                      <LinkTile
+                        icon={<MapPinned size={17} />}
+                        tone="indigo"
+                        label="Google Maps"
+                        href={lead.liveGoogleData?.googleMapsUrl || lead.googleMapsUrl}
+                      />
                     )}
                   </div>
                 )}

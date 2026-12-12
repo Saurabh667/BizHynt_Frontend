@@ -123,9 +123,10 @@ const getStats = async () => {
 
 
 
-const getLeadById = async (id) => {
+const getLeadById = async (id, params = {}) => {
   const response = await api.get(
-    `/leads/${id}`
+    `/leads/${id}`,
+    { params }
   );
 
   return response.data;
@@ -199,6 +200,32 @@ const getEligibleAssignees=async(id)=>(await api.get(`/leads/${id}/eligible-assi
 const assignLead=async(id,userId)=>(await api.patch(`/leads/${id}/assign/${userId}`)).data;
 const transferLead=async(id,userId)=>(await api.patch(`/leads/${id}/transfer/${userId}`)).data;
 const unassignLead=async(id)=>(await api.patch(`/leads/${id}/unassign`)).data;
+
+const discoverLeads = async (params = {}) => {
+  const response = await api.get("/leads/discover", { params });
+  return response.data;
+};
+
+const getDiscoveredPlaceDetails = async (placeId, params = {}) => {
+  const response = await api.get(`/leads/discover/details/${encodeURIComponent(placeId)}`, { params });
+  return response.data;
+};
+
+const saveDiscoveredLead = async (data) => {
+  const response = await api.post("/leads/save", data);
+  return response.data;
+};
+
+const getWeeklyUsage = async () => {
+  const response = await api.get("/leads/weekly-usage");
+  return response.data;
+};
+
+const enrichLead = async (id, options = {}) => {
+  const response = await api.post(`/leads/${id}/enrich`, options);
+  return response.data;
+};
+
 const leadService = {
   getLeads,
   getEligibleAssignees,
@@ -224,7 +251,11 @@ const leadService = {
   getDashboardStats,
   getAdvancedAnalytics,
   bulkImportLeads,
- 
+  discoverLeads,
+  getDiscoveredPlaceDetails,
+  saveDiscoveredLead,
+  getWeeklyUsage,
+  enrichLead,
 };
 
 

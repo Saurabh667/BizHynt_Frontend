@@ -10,6 +10,9 @@ import { useEffect } from "react";
 import Landing from "./pages/Landing";
 
 import DashboardLayout from "./components/layout/DashboardLayout";
+import SuperAdminRoute from "./components/common/SuperAdminRoute";
+import DiscoverLeads from "./components/admin/DiscoverLeads";
+import LeadLimitManagement from "./components/superadmin/LeadLimitManagement";
 import ProtectedRoute from "./components/common/ProtectedRoute";
 import AdminRoleRoute from "./components/common/AdminRoleRoute";
 
@@ -100,6 +103,11 @@ function App() {
             element={<Leads />}
           />
 
+          <Route
+            path="discover-leads"
+            element={<DiscoverLeads />}
+          />
+
 
           <Route
             path="analytics"
@@ -134,6 +142,7 @@ function App() {
           <Route path="social-media-customers/:id/edit" element={<AdminRoleRoute><SocialCustomerEditPage /></AdminRoleRoute>} />
           <Route path="social-media-customers/:id" element={<AdminRoleRoute><SocialCustomerDetails /></AdminRoleRoute>} />
           <Route path="activity" element={<AdminRoleRoute><AuditLogs /></AdminRoleRoute>} />
+          <Route path="lead-limits" element={<SuperAdminRoute><LeadLimitManagement /></SuperAdminRoute>} />
           <Route path="users/:companyId" element={<AdminRoleRoute><SuperAdminCompanyDetail /></AdminRoleRoute>} />
           <Route path="users/:companyId/leads/:leadId" element={<AdminRoleRoute><SuperAdminLeadDetail /></AdminRoleRoute>} />
 

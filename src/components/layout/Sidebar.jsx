@@ -1,6 +1,6 @@
 
 
-import { LayoutDashboard, Users, BarChart3, LogOut, X, UploadCloud, Target, Building2, Layers3, UsersRound, BadgeCheck, ScrollText, Share2, FileText } from "lucide-react";
+import { LayoutDashboard, Users, BarChart3, LogOut, X, Target, Building2, Layers3, UsersRound, BadgeCheck, ScrollText, Share2, FileText, Compass, Gauge } from "lucide-react";
 
 import { NavLink, Link } from "react-router-dom";
 
@@ -10,6 +10,7 @@ import logo from "../../assets/logo_transparent.png";
 const baseLinks = [
   { name: "Dashboard", path: "/admin/dashboard", icon: LayoutDashboard },
   { name: "Leads", path: "/admin/leads", icon: Target },
+  { name: "Discover Leads", path: "/admin/discover-leads", icon: Compass },
   { name: "Customers", path: "/admin/customers", icon: BadgeCheck },
   { name: "Domain Types", path: "/admin/domains", icon: Layers3 },
   { name: "Analytics", path: "/admin/analytics", icon: BarChart3 },
@@ -18,27 +19,17 @@ const baseLinks = [
 const adminLinks=[{name:"Social Media",icon:Share2,children:[{name:"Customers",path:"/admin/social-media-customers",icon:BadgeCheck},{name:"Social Media Platforms",path:"/admin/social-media/platforms",icon:Share2},{name:"Business Categories",path:"/admin/social-media/business-categories",icon:Layers3},{name:"Terms & Conditions",path:"/admin/social-media/terms",icon:FileText}]},{name:"Teams",path:"/admin/teams",icon:UsersRound},{name:"Users",path:"/admin/users",icon:Building2},{name:"Activity Logs",path:"/admin/activity",icon:ScrollText}];
 
 function Sidebar({ isOpen = false, onClose = () => { } }) {
-  // const { logout, user } = useAuthStore();
-  // const isAdmin = user?.role === "admin"; const isSuperAdmin = user?.role === "super_admin"; // Base links are available to all users. 
-  // let links = [...baseLinks]; // Admin and Super Admin get additional links, including Files. 
-  // if (isAdmin || isSuperAdmin) { links = [...baseLinks, ...adminLinks]; } // Super Admin opens the all-leads view.
-  //  links = links.map((link) => link.name === "Leads" && isSuperAdmin ? { ...link, to: "/admin/leads" } : link );
-
   const { logout, user } = useAuthStore();
 
   const isAdmin = user?.role === "admin";
   const isSuperAdmin = user?.role === "super_admin";
 
-  const links =
-    isAdmin || isSuperAdmin
+  const links = isSuperAdmin
+    ? [...baseLinks, ...adminLinks, { name: "Lead Limits", path: "/admin/lead-limits", icon: Gauge }]
+    : isAdmin
       ? [...baseLinks, ...adminLinks]
       : [...baseLinks];
 
-  const finalLinks = links.map((link) =>
-    link.name === "Leads" && isSuperAdmin
-      ? { ...link, to: "/admin/leads" }
-      : link
-  );
   return (
     <>
       {/* Mobile backdrop — click to close the drawer */}
@@ -152,6 +143,7 @@ function Sidebar({ isOpen = false, onClose = () => { } }) {
                   key={link.path}
                   to={link.to || link.path}
                   end={link.path === "/"}
+                  onClick={onClose}
                   className={({ isActive }) =>
                     `
                   flex items-center gap-3
