@@ -55,7 +55,7 @@ function Home() {
               text-slate-500
               dark:text-slate-400
             ">
-                  Client CRM
+                  Lead Manager
                 </p>
               </div>
             </div>

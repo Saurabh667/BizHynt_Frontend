@@ -359,10 +359,8 @@ function Navbar() {
     <header className="fixed left-0 right-0 top-0 z-50 border-b border-slate-200/70 bg-white/90 backdrop-blur-xl">
       <div className="mx-auto flex h-[76px] max-w-[1240px] items-center justify-between px-5 sm:px-8">
 
-        <Link to="/" className="flex items-center gap-3">
-          {/* <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-[#2563EB] text-white shadow-lg shadow-blue-600/20">
-            <Command size={22} />
-          </div> */}
+        {/* <Link to="/" onClick={() => window.scrollTo({ top: 0, behavior: "smooth" })}  className="flex items-center gap-3">
+          
           <div className="flex h-10 w-10 items-center justify-center">
   <img
     src="/logoBizHynt.png"
@@ -379,7 +377,35 @@ function Navbar() {
               Discover. Connect. Convert.
             </div>
           </div>
-        </Link>
+        </Link> */}
+        <Link
+  to="/"
+  onClick={(e) => {
+    e.preventDefault();
+    window.scrollTo({ top: 0, behavior: "smooth" });
+    if (window.location.pathname !== "/") {
+      window.location.href = "/";
+    }
+  }}
+  className="flex items-center gap-3"
+>
+  <div className="flex h-10 w-10 items-center justify-center">
+    <img
+      src="/logoBizHynt.png"
+      alt="BizHynt Logo"
+      className="h-full w-full object-contain"
+    />
+  </div>
+
+  <div>
+    <div className="text-xl font-extrabold tracking-tight text-[#0B1528]">
+      Biz<span className="text-[#2563EB]">Hynt</span>
+    </div>
+    <div className="text-[9px] font-bold uppercase tracking-[0.2em] text-slate-400">
+      Discover. Connect. Convert.
+    </div>
+  </div>
+</Link>
 
         <nav className="hidden items-center gap-8 lg:flex">
           {navigation.map((item) => (
@@ -398,11 +424,13 @@ function Navbar() {
             to="/login"
             className="text-sm font-bold text-[#0B1528] transition hover:text-[#2563EB]"
           >
-            Log in
+            <PrimaryButton>
+            Login/SignUp
+            </PrimaryButton>
           </Link>
 
           <PrimaryButton onClick={() => scrollToSection("contact")}>
-            Get Started <ArrowRight size={16} />
+            Contact <ArrowRight size={12} />
           </PrimaryButton>
         </div>
 
@@ -690,10 +718,13 @@ function Hero() {
             </p>
 
             <div className="mt-9 flex flex-col gap-4 sm:flex-row">
-              <PrimaryButton onClick={() => scrollToSection("contact")}>
+              <Link to="/login"
+                onClick={() => setMenuOpen(false)}>
+              <PrimaryButton >
+                
                 Get Started <ArrowRight size={17} />
               </PrimaryButton>
-
+</Link>
               <button
                 onClick={() => scrollToSection("features")}
                 className="inline-flex items-center justify-center gap-2 rounded-xl border border-slate-200 bg-white px-6 py-3.5 text-sm font-bold text-[#0B1528] transition hover:border-blue-300 hover:text-blue-700"
