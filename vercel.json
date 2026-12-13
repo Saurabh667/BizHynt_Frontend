@@ -11,6 +11,10 @@
     {
       "source": "/api/:path*",
       "destination": "https://bizhyntapis.development.catalystappsail.in/api/:path*"
+    },
+    {
+      "source": "/(.*)",
+      "destination": "/index.html"
     }
   ]
 }
