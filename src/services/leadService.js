@@ -217,7 +217,7 @@ const saveDiscoveredLead = async (data) => {
 };
 
 const bulkSaveDiscoveredLeads = async (data) => {
-  const response = await api.post("/leads/bulk-save/", data);
+  const response = await api.post("/leads/bulk-save", data);
   return response.data;
 };
 
