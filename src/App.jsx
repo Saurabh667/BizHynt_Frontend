@@ -25,6 +25,12 @@ import Analytics from "./components/admin/Analytics";
 import NotFound from "./pages/NotFound";
 
 import Home from "./pages/Home";
+import SeoHead from "./components/common/SeoHead";
+import AboutPage from "./pages/legal/AboutPage";
+import ContactPage from "./pages/legal/ContactPage";
+import TermsPage from "./pages/legal/TermsPage";
+import PrivacyPage from "./pages/legal/PrivacyPage";
+import RefundPolicyPage from "./pages/legal/RefundPolicyPage";
 import useAuthStore from "./store/authStore";
 import Profile from "./components/admin/Profile";
 
@@ -79,16 +85,44 @@ function App() {
 
 
 
+        <Route path="/about" element={<AboutPage />} />
+        <Route path="/contact" element={<ContactPage />} />
+        <Route path="/terms" element={<TermsPage />} />
+        <Route path="/terms-and-conditions" element={<Navigate to="/terms" replace />} />
+        <Route path="/privacy" element={<PrivacyPage />} />
+        <Route path="/privacy-policy" element={<Navigate to="/privacy" replace />} />
+        <Route path="/refund-policy" element={<RefundPolicyPage />} />
+        <Route path="/refunds" element={<Navigate to="/refund-policy" replace />} />
+        <Route path="/cancellation-policy" element={<Navigate to="/refund-policy" replace />} />
+
         <Route
           path="/login"
-          element={<Login />}
+          element={
+            <>
+              <SeoHead
+                title="Login"
+                description="Sign in to your BizHynt workspace."
+                path="/login"
+                noIndex
+              />
+              <Login />
+            </>
+          }
         />
 
         <Route
           path="/admin"
           element={
             <ProtectedRoute>
-              <DashboardLayout />
+              <>
+                <SeoHead
+                  title="Workspace"
+                  description="BizHynt authenticated workspace."
+                  path="/admin"
+                  noIndex
+                />
+                <DashboardLayout />
+              </>
             </ProtectedRoute>
           }
         >

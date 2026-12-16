@@ -1,6 +1,8 @@
 import React, { useState ,useEffect} from "react";
 import { Link } from "react-router-dom";
 import { motion, AnimatePresence } from "framer-motion";
+import SeoHead from "../components/common/SeoHead";
+import { getCanonicalUrl, getDefaultOgImage, SITE_CONFIG } from "../config/siteConfig";
 
 import {
   ArrowRight,
@@ -1631,7 +1633,7 @@ function Footer() {
   return (
     <footer className="bg-[#081221] text-white">
       <div className="mx-auto max-w-[1240px] px-5 pb-8 pt-16 sm:px-8">
-        <div className="grid gap-12 border-b border-white/10 pb-12 sm:grid-cols-2 lg:grid-cols-[1.5fr_1fr_1fr_1fr]">
+        <div className="grid gap-10 border-b border-white/10 pb-12 sm:grid-cols-2 lg:grid-cols-[1.4fr_1fr_1fr_1fr_1fr]">
           <div>
             <Link to="/" className="flex items-center gap-3">
               {/* <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-[#2563EB]">
@@ -1656,7 +1658,7 @@ function Footer() {
 
             <p className="mt-6 max-w-xs text-sm leading-7 text-slate-400">
               A smarter workspace for business discovery, lead management
-              and sales tracking.
+              and sales tracking. Operated by {SITE_CONFIG.operator}.
             </p>
           </div>
 
@@ -1688,6 +1690,20 @@ function Footer() {
             </h4>
 
             <div className="space-y-4">
+              <Link
+                to="/about"
+                className="block text-sm text-slate-400 transition hover:text-white"
+              >
+                About Us
+              </Link>
+
+              <Link
+                to="/contact"
+                className="block text-sm text-slate-400 transition hover:text-white"
+              >
+                Contact Us
+              </Link>
+
               <button
                 onClick={() => scrollToSection("audience")}
                 className="block text-sm text-slate-400 transition hover:text-white"
@@ -1701,13 +1717,35 @@ function Footer() {
               >
                 Why BizHynt
               </button>
+            </div>
+          </div>
 
-              <button
-                onClick={() => scrollToSection("contact")}
+          <div>
+            <h4 className="mb-5 text-xs font-extrabold uppercase tracking-widest text-slate-300">
+              Legal
+            </h4>
+
+            <div className="space-y-4">
+              <Link
+                to="/terms"
                 className="block text-sm text-slate-400 transition hover:text-white"
               >
-                Contact
-              </button>
+                Terms &amp; Conditions
+              </Link>
+
+              <Link
+                to="/privacy"
+                className="block text-sm text-slate-400 transition hover:text-white"
+              >
+                Privacy Policy
+              </Link>
+
+              <Link
+                to="/refund-policy"
+                className="block text-sm text-slate-400 transition hover:text-white"
+              >
+                Refund &amp; Cancellation Policy
+              </Link>
             </div>
           </div>
 
@@ -1730,18 +1768,33 @@ function Footer() {
               >
                 Get Started
               </button>
+
+              <a
+                href={`mailto:${SITE_CONFIG.supportEmail}`}
+                className="block break-all text-sm text-slate-400 transition hover:text-white"
+              >
+                {SITE_CONFIG.supportEmail}
+              </a>
             </div>
           </div>
         </div>
 
         <div className="flex flex-col items-center justify-between gap-4 pt-8 text-xs text-slate-500 sm:flex-row">
           <p>
-            © {new Date().getFullYear()} BizHynt. All rights reserved.
+            © {new Date().getFullYear()} BizHynt (Operated by {SITE_CONFIG.operator}). All rights reserved.
           </p>
 
-          <p>
-            Built to help businesses grow.
-          </p>
+          <div className="flex flex-wrap items-center justify-center gap-4">
+            <Link to="/terms" className="transition hover:text-slate-300">
+              Terms
+            </Link>
+            <Link to="/privacy" className="transition hover:text-slate-300">
+              Privacy
+            </Link>
+            <Link to="/refund-policy" className="transition hover:text-slate-300">
+              Refund Policy
+            </Link>
+          </div>
         </div>
       </div>
     </footer>
@@ -1766,8 +1819,49 @@ export default function Landing() {
       return () => clearTimeout(timer);
     }
   }, []);
+  const homeStructuredData = {
+    "@context": "https://schema.org",
+    "@graph": [
+      {
+        "@type": "Organization",
+        name: SITE_CONFIG.name,
+        url: getCanonicalUrl("/"),
+        logo: getDefaultOgImage(),
+        email: SITE_CONFIG.supportEmail,
+        founder: {
+          "@type": "Person",
+          name: SITE_CONFIG.operator,
+        },
+      },
+      {
+        "@type": "WebSite",
+        name: SITE_CONFIG.name,
+        url: getCanonicalUrl("/"),
+      },
+      {
+        "@type": "SoftwareApplication",
+        name: SITE_CONFIG.name,
+        applicationCategory: "BusinessApplication",
+        operatingSystem: "Web",
+        description:
+          "B2B lead discovery, website enrichment, team ownership, follow-up tracking, and sales pipeline management SaaS platform.",
+        url: getCanonicalUrl("/"),
+        provider: {
+          "@type": "Person",
+          name: SITE_CONFIG.operator,
+        },
+      },
+    ],
+  };
+
   return (
     <main className="min-h-screen overflow-x-clip bg-white font-sans text-[#0B1528]">
+      <SeoHead
+        title="B2B Lead Discovery & Sales Pipeline CRM"
+        description="BizHynt helps agencies, sales teams, and growing businesses discover targeted B2B leads, organize customer pipelines, track follow-ups, and manage conversions."
+        path="/"
+        structuredData={homeStructuredData}
+      />
       <Navbar />
 
       <Hero />
