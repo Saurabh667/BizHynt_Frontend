@@ -12,6 +12,20 @@ function DashboardLayout() {
     setSidebarOpen(false);
   }, [location.pathname]);
 
+  useEffect(() => {
+    if (!sidebarOpen) return undefined;
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    const onKey = (e) => {
+      if (e.key === "Escape") setSidebarOpen(false);
+    };
+    document.addEventListener("keydown", onKey);
+    return () => {
+      document.body.style.overflow = prevOverflow;
+      document.removeEventListener("keydown", onKey);
+    };
+  }, [sidebarOpen]);
+
   return (
     <div
       className="
@@ -36,14 +50,14 @@ function DashboardLayout() {
         <Navbar onMenuClick={() => setSidebarOpen(true)} />
 
         <main
-          className="
+          className={`
             min-h-0
             min-w-0
             flex-1
-            overflow-y-auto
             overscroll-contain
             p-4 sm:p-6 lg:p-8
-          "
+            ${sidebarOpen ? "overflow-hidden lg:overflow-y-auto" : "overflow-y-auto"}
+          `}
         >
           <Breadcrumbs />
           <Outlet />

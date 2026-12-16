@@ -1,6 +1,6 @@
 
 
-import { LayoutDashboard, Users, BarChart3, LogOut, X, Target, Building2, Layers3, UsersRound, BadgeCheck, ScrollText, Share2, FileText, Compass, Gauge } from "lucide-react";
+import { LayoutDashboard, Users, BarChart3, LogOut, X, Target, Building2, Layers3, UsersRound, BadgeCheck, ScrollText, Share2, FileText, Compass, Gauge, Wallet, Crown } from "lucide-react";
 
 import { NavLink, Link } from "react-router-dom";
 
@@ -11,6 +11,8 @@ const baseLinks = [
   { name: "Dashboard", path: "/admin/dashboard", icon: LayoutDashboard },
   { name: "Leads", path: "/admin/leads", icon: Target },
   { name: "Discover Leads", path: "/admin/discover-leads", icon: Compass },
+  { name: "Credit Wallet", path: "/admin/credits", icon: Wallet },
+  { name: "Buy Credits", path: "/admin/buy-credits", icon: Crown },
   { name: "Customers", path: "/admin/customers", icon: BadgeCheck },
   { name: "Domain Types", path: "/admin/domains", icon: Layers3 },
   { name: "Analytics", path: "/admin/analytics", icon: BarChart3 },
@@ -25,7 +27,7 @@ function Sidebar({ isOpen = false, onClose = () => { } }) {
   const isSuperAdmin = user?.role === "super_admin";
 
   const links = isSuperAdmin
-    ? [...baseLinks, ...adminLinks, { name: "Lead Limits", path: "/admin/lead-limits", icon: Gauge }]
+    ? [...baseLinks, ...adminLinks, { name: "Credit Packages", path: "/admin/credits-management", icon: Gauge }]
     : isAdmin
       ? [...baseLinks, ...adminLinks]
       : [...baseLinks];

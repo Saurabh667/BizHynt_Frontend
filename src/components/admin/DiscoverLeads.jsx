@@ -18,61 +18,71 @@ import {
   Lock,
   Unlock,
   RotateCcw,
+  BookmarkCheck,
+  Sparkles,
 } from "lucide-react";
 import toast from "react-hot-toast";
 
 import leadService from "../../services/leadService";
+import creditService from "../../services/creditService";
 import { getDomains } from "../../services/crmService";
+import useAuthStore from "../../store/authStore";
 import Modal from "../common/Modal";
 import SelectField from "../common/SelectField";
 
-function formatResetDate(iso) {
-  if (!iso) return "Monday, 12:00 AM IST";
+function makeRequestId() {
+  if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") {
+    return crypto.randomUUID();
+  }
+  return `req_${Date.now()}_${Math.random().toString(36).slice(2, 10)}`;
+}
+
+const DEFAULT_WALLET = {
+  searchCredits: { available: 0, consumed: 0, allocated: 0, isLow: false, isExhausted: false },
+  saveCredits: { available: 0, consumed: 0, allocated: 0, isLow: false, isExhausted: false },
+};
+
+function readCachedDiscoverState(storageKey) {
   try {
-    return (
-      new Date(iso).toLocaleString("en-IN", {
-        timeZone: "Asia/Kolkata",
-        weekday: "short",
-        day: "numeric",
-        month: "short",
-        hour: "2-digit",
-        minute: "2-digit",
-      }) + " IST"
-    );
+    const raw = sessionStorage.getItem(storageKey);
+    return raw ? JSON.parse(raw) : null;
   } catch {
-    return "Monday, 12:00 AM IST";
+    return null;
   }
 }
 
 export default function DiscoverLeads() {
-  const [searchMode, setSearchMode] = useState("text"); // "text" | "nearby"
-  const [filters, setFilters] = useState({
-    businessName: "",
-    category: "",
-    city: "",
-    state: "",
-    location: "",
-    lat: "",
-    lng: "",
-    radius: "5000",
-  });
+  const user = useAuthStore((s) => s.user);
+  const storageKey = user?.id ? `bizhynt_discover_state_${user.id}` : "bizhynt_discover_state";
+  const initialCache = readCachedDiscoverState(storageKey);
+
+  const [searchMode, setSearchMode] = useState(initialCache?.searchMode || "text"); // "text" | "nearby"
+  const [filters, setFilters] = useState(
+    initialCache?.filters || {
+      businessName: "",
+      category: "",
+      city: "",
+      state: "",
+      location: "",
+      lat: "",
+      lng: "",
+      radius: "5000",
+    }
+  );
 
   const [domains, setDomains] = useState([]);
   const [selectedDomainId, setSelectedDomainId] = useState("auto");
 
-  const [usage, setUsage] = useState({
-    weekly_limit: 15,
-    used: 0,
-    remaining: 15,
-    reset_at: null,
-  });
-  const [usageLoading, setUsageLoading] = useState(true);
+  const [wallet, setWallet] = useState(DEFAULT_WALLET);
+  const [walletLoading, setWalletLoading] = useState(true);
 
-  const [results, setResults] = useState([]);
-  const [nextPageToken, setNextPageToken] = useState(null);
+  const [results, setResults] = useState(
+    Array.isArray(initialCache?.results) ? initialCache.results : []
+  );
+  const [nextPageToken, setNextPageToken] = useState(initialCache?.nextPageToken ?? null);
   const [searching, setSearching] = useState(false);
   const [loadingMore, setLoadingMore] = useState(false);
-  const [hasSearched, setHasSearched] = useState(false);
+  const [hasSearched, setHasSearched] = useState(Boolean(initialCache?.hasSearched));
   const [searchError, setSearchError] = useState("");
 
   const [savingPlaceIds, setSavingPlaceIds] = useState({});
@@ -80,37 +90,46 @@ export default function DiscoverLeads() {
   const [loadingSavedDetails, setLoadingSavedDetails] = useState(false);
 
   useEffect(() => {
+    try {
+      if (hasSearched) {
+        sessionStorage.setItem(
+          storageKey,
+          JSON.stringify({ searchMode, filters, results, nextPageToken, hasSearched })
+        );
+      }
+    } catch {
+      // ignore storage quota errors
+    }
+  }, [storageKey, searchMode, filters, results, nextPageToken, hasSearched]);
+
+  useEffect(() => {
     let active = true;
     Promise.all([
-      leadService.getWeeklyUsage(),
+      creditService.getWallet(),
       getDomains().catch(() => ({ domains: [] })),
     ])
-      .then(([usageRes, domRes]) => {
+      .then(([walletRes, domRes]) => {
         if (!active) return;
-        if (usageRes) {
-          setUsage({
-            weekly_limit: usageRes.weekly_limit ?? usageRes.limit ?? 15,
-            used: usageRes.used ?? 0,
-            remaining: usageRes.remaining ?? 0,
-            reset_at: usageRes.reset_at ?? null,
-          });
+        if (walletRes?.wallet) {
+          setWallet(walletRes.wallet);
         }
         setDomains((domRes?.domains || []).filter((d) => d.isActive !== false));
       })
       .catch((error) => {
         if (!active) return;
-        toast.error(error.response?.data?.message || "Failed to load weekly allowance");
+        toast.error(error.response?.data?.message || "Failed to load credit wallet");
       })
       .finally(() => {
-        if (active) setUsageLoading(false);
+        if (active) setWalletLoading(false);
       });
     return () => {
       active = false;
     };
   }, []);
 
-  const buildSearchParams = (pageToken = null) => {
-    const params = { pageSize: 10 };
+  const buildSearchParams = (pageToken = null, searchRequestId = null) => {
+    const params = { pageSize: 20 };
+    if (searchRequestId) params.searchRequestId = searchRequestId;
     if (searchMode === "nearby") {
       params.mode = "nearby";
       params.lat = filters.lat.trim();
@@ -128,9 +147,21 @@ export default function DiscoverLeads() {
     return params;
   };
 
+  const searchCredits = wallet?.searchCredits || DEFAULT_WALLET.searchCredits;
+  const saveCredits = wallet?.saveCredits || DEFAULT_WALLET.saveCredits;
+  const isSearchExhausted = !walletLoading && Number(searchCredits.available || 0) <= 0;
+  const isSaveExhausted = !walletLoading && Number(saveCredits.available || 0) <= 0;
+
   const handleSearch = async (e) => {
     if (e) e.preventDefault();
     setSearchError("");
+
+    if (isSearchExhausted) {
+      const msg = "Search Credits exhausted. Upgrade your plan to run new searches.";
+      setSearchError(msg);
+      toast.error(msg);
+      return;
+    }
 
     if (searchMode === "nearby") {
       if (!filters.lat.trim() || !filters.lng.trim()) {
@@ -154,14 +185,19 @@ export default function DiscoverLeads() {
     try {
       setSearching(true);
       setHasSearched(true);
-      const data = await leadService.discoverLeads(buildSearchParams(null));
+      const reqId = makeRequestId();
+      const data = await leadService.discoverLeads(buildSearchParams(null, reqId));
       setResults(data.results || []);
       setNextPageToken(data.nextPageToken || null);
-      if (data.weekly_usage) {
-        setUsage(data.weekly_usage);
+      if (data.wallet) {
+        setWallet(data.wallet);
       }
     } catch (error) {
-      const msg = error.response?.data?.message || "Failed to search businesses. Please try again.";
+      const resData = error.response?.data || {};
+      if (resData.wallet) {
+        setWallet(resData.wallet);
+      }
+      const msg = resData.message || "Failed to search businesses. Please try again.";
       setSearchError(msg);
       toast.error(msg);
     } finally {
@@ -170,10 +206,11 @@ export default function DiscoverLeads() {
   };
 
   const handleLoadMore = async () => {
-    if (!nextPageToken || loadingMore) return;
+    if (!nextPageToken || loadingMore || isSearchExhausted) return;
     try {
       setLoadingMore(true);
-      const data = await leadService.discoverLeads(buildSearchParams(nextPageToken));
+      const reqId = makeRequestId();
+      const data = await leadService.discoverLeads(buildSearchParams(nextPageToken, reqId));
       const nextItems = data.results || [];
       setResults((prev) => {
         const seen = new Set(prev.map((p) => p.placeId).filter(Boolean));
@@ -187,8 +224,13 @@ export default function DiscoverLeads() {
         return merged;
       });
       setNextPageToken(data.nextPageToken || null);
+      if (data.wallet) {
+        setWallet(data.wallet);
+      }
     } catch (error) {
-      toast.error(error.response?.data?.message || "Failed to load more results");
+      const resData = error.response?.data || {};
+      if (resData.wallet) setWallet(resData.wallet);
+      toast.error(resData.message || "Failed to load more results");
     } finally {
       setLoadingMore(false);
     }
@@ -198,8 +240,8 @@ export default function DiscoverLeads() {
     const pid = place.placeId || place.name;
     if (place.isSaved || savingPlaceIds[pid]) return;
 
-    if (usage.remaining <= 0) {
-      toast.error("You have reached your weekly lead limit. Your allowance will reset on Monday.");
+    if (isSaveExhausted) {
+      toast.error("Save Credits exhausted. Upgrade to Pro to save more leads.");
       return;
     }
 
@@ -212,14 +254,8 @@ export default function DiscoverLeads() {
         enrichMode: "async",
       };
       const res = await leadService.saveDiscoveredLead(payload);
-      if (res.weekly_usage) {
-        setUsage((prev) => ({
-          ...prev,
-          weekly_limit: res.weekly_usage.limit ?? prev.weekly_limit,
-          used: res.weekly_usage.used ?? prev.used,
-          remaining: res.weekly_usage.remaining ?? prev.remaining,
-          reset_at: res.weekly_usage.reset_at ?? prev.reset_at,
-        }));
+      if (res.wallet) {
+        setWallet(res.wallet);
       }
       const unlockedLead = res.lead || null;
       setResults((prev) =>
@@ -234,20 +270,15 @@ export default function DiscoverLeads() {
           prev ? { ...prev, isSaved: true, savedLeadId: res.lead_id, savedLead: unlockedLead } : prev
         );
       }
-      toast.success("Lead saved and full details unlocked!");
+      toast.success("Lead saved (1 Save Credit used) and full details unlocked!");
     } catch (error) {
       const errStatus = error.response?.status;
       const resData = error.response?.data || {};
-      if (resData.weekly_usage) {
-        setUsage((prev) => ({
-          ...prev,
-          weekly_limit: resData.weekly_usage.limit ?? prev.weekly_limit,
-          used: resData.weekly_usage.used ?? prev.used,
-          remaining: resData.weekly_usage.remaining ?? prev.remaining,
-        }));
+      if (resData.wallet) {
+        setWallet(resData.wallet);
       }
       if (errStatus === 409 || resData.already_exists) {
-        toast("This lead is already in your CRM.", { icon: "ℹ️" });
+        toast("This lead is already in your CRM (0 Save Credits used).", { icon: "ℹ️" });
         setResults((prev) =>
           prev.map((item) =>
             item.placeId && item.placeId === place.placeId
@@ -255,9 +286,9 @@ export default function DiscoverLeads() {
               : item
           )
         );
-      } else if (errStatus === 429) {
+      } else if (errStatus === 402 || errStatus === 429) {
         toast.error(
-          resData.message || "You have reached your weekly lead limit. Your allowance will reset on Monday."
+          resData.message || "Save Credits exhausted. Upgrade your plan to save more leads."
         );
       } else {
         toast.error(resData.message || "Failed to save lead");
@@ -306,12 +337,6 @@ export default function DiscoverLeads() {
     setSearchError("");
   };
 
-  const limitTotal = Number(usage.weekly_limit || 0);
-  const limitUsed = Number(usage.used || 0);
-  const limitRemaining = Math.max(0, Number(usage.remaining ?? limitTotal - limitUsed));
-  const progressPct = limitTotal > 0 ? Math.min(100, Math.round((limitUsed / limitTotal) * 100)) : 100;
-  const isLimitExhausted = !usageLoading && limitRemaining <= 0;
-
   const unlocked = selectedPlace?.savedLead || null;
   const unlockedLive = unlocked?.liveGoogleData || null;
 
@@ -323,75 +348,116 @@ export default function DiscoverLeads() {
           <div className="eyebrow">Lead Discovery</div>
           <h1 className="page-title">Discover Leads</h1>
           <p className="page-description">
-            Preview businesses via Google Places and save qualified leads to unlock full contact details and CRM enrichment.
+            1 Search Credit runs a business search (up to 20 results). 1 Save Credit saves a unique lead and unlocks full details.
           </p>
         </div>
 
-        <Link to="/admin/leads" className="btn-secondary">
-          View My Leads
-        </Link>
+        <div className="flex flex-wrap items-center gap-2">
+          <Link to="/admin/credits" className="btn-secondary">
+            Credit Wallet
+          </Link>
+          <Link to="/admin/leads" className="btn-secondary">
+            View My Leads
+          </Link>
+        </div>
       </div>
 
-      {/* Weekly Lead Allowance Card */}
-      <section className="data-card border-l-4 border-l-[#2563EB] p-5">
-        <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
-          <div>
-            <p className="text-xs font-bold uppercase tracking-wider text-[#2563EB]">
-              Weekly Lead Allowance
+      {/* Dual Credit Wallet Cards */}
+      <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+        {/* Search Credits */}
+        <section className="data-card border-l-4 border-l-[#2563EB] p-4">
+          <div className="flex items-start justify-between gap-3">
+            <div>
+              <p className="text-[11px] font-bold uppercase tracking-wider text-[#2563EB]">
+                Search Credits
+              </p>
+              <div className="mt-1.5 flex flex-wrap items-baseline gap-x-4 gap-y-1 text-xs text-slate-600 dark:text-slate-300">
+                <span>
+                  <strong
+                    className={`text-xl font-extrabold ${
+                      isSearchExhausted ? "text-red-600 dark:text-red-400" : "text-[#0B1528] dark:text-white"
+                    }`}
+                  >
+                    {walletLoading ? "..." : searchCredits.available}
+                  </strong>{" "}
+                  Available
+                </span>
+                <span>Used: {walletLoading ? "..." : searchCredits.consumed}</span>
+                <span>Allocated: {walletLoading ? "..." : searchCredits.allocated}</span>
+              </div>
+            </div>
+            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-blue-50 text-[#2563EB] dark:bg-blue-500/15 dark:text-blue-400">
+              <Search size={17} />
+            </div>
+          </div>
+
+          {isSearchExhausted && (
+            <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs font-medium text-red-700 dark:border-red-900/50 dark:bg-red-950/30 dark:text-red-300">
+              <span className="inline-flex items-center gap-1.5">
+                <AlertTriangle size={14} /> Search Credits exhausted.
+              </span>
+              <Link to="/admin/subscription" className="font-bold underline">
+                Upgrade to Pro
+              </Link>
+            </div>
+          )}
+          {!isSearchExhausted && searchCredits.isLow && (
+            <p className="mt-2 text-xs font-medium text-amber-600 dark:text-amber-400">
+              Low Search Credits ({searchCredits.available} left).{" "}
+              <Link to="/admin/subscription" className="underline">
+                Upgrade plan
+              </Link>
             </p>
-            <div className="mt-2 flex flex-wrap items-baseline gap-x-5 gap-y-1">
-              <span className="text-sm font-medium text-slate-600 dark:text-slate-300">
-                <strong className="text-lg font-bold text-[#0B1528] dark:text-white">
-                  {usageLoading ? "..." : limitTotal}
-                </strong>{" "}
-                Total Leads
-              </span>
-              <span className="text-sm font-medium text-slate-600 dark:text-slate-300">
-                <strong className="text-lg font-bold text-[#2563EB]">
-                  {usageLoading ? "..." : limitUsed}
-                </strong>{" "}
-                Used
-              </span>
-              <span className="text-sm font-medium text-slate-600 dark:text-slate-300">
-                <strong
-                  className={`text-lg font-bold ${
-                    isLimitExhausted ? "text-red-600 dark:text-red-400" : "text-emerald-600 dark:text-emerald-400"
-                  }`}
-                >
-                  {usageLoading ? "..." : limitRemaining}
-                </strong>{" "}
-                Remaining
-              </span>
+          )}
+        </section>
+
+        {/* Save Credits */}
+        <section className="data-card border-l-4 border-l-emerald-500 p-4">
+          <div className="flex items-start justify-between gap-3">
+            <div>
+              <p className="text-[11px] font-bold uppercase tracking-wider text-emerald-600 dark:text-emerald-400">
+                Save Credits
+              </p>
+              <div className="mt-1.5 flex flex-wrap items-baseline gap-x-4 gap-y-1 text-xs text-slate-600 dark:text-slate-300">
+                <span>
+                  <strong
+                    className={`text-xl font-extrabold ${
+                      isSaveExhausted ? "text-red-600 dark:text-red-400" : "text-[#0B1528] dark:text-white"
+                    }`}
+                  >
+                    {walletLoading ? "..." : saveCredits.available}
+                  </strong>{" "}
+                  Available
+                </span>
+                <span>Used: {walletLoading ? "..." : saveCredits.consumed}</span>
+                <span>Allocated: {walletLoading ? "..." : saveCredits.allocated}</span>
+              </div>
+            </div>
+            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-emerald-50 text-emerald-600 dark:bg-emerald-500/15 dark:text-emerald-400">
+              <BookmarkCheck size={17} />
             </div>
           </div>
 
-          <div className="w-full max-w-md space-y-1.5">
-            <div className="flex items-center justify-between text-xs font-semibold text-slate-500 dark:text-slate-400">
-              <span>
-                Weekly Progress: {limitUsed}/{limitTotal}
+          {isSaveExhausted && (
+            <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs font-medium text-red-700 dark:border-red-900/50 dark:bg-red-950/30 dark:text-red-300">
+              <span className="inline-flex items-center gap-1.5">
+                <AlertTriangle size={14} /> Save Credits exhausted.
               </span>
-              <span>Resets: {formatResetDate(usage.reset_at)}</span>
+              <Link to="/admin/subscription" className="font-bold underline">
+                Upgrade to Pro
+              </Link>
             </div>
-            <div className="h-2.5 w-full overflow-hidden rounded-full bg-slate-100 dark:bg-slate-800">
-              <div
-                className={`h-full rounded-full transition-all duration-300 ${
-                  isLimitExhausted ? "bg-red-500" : "bg-[#2563EB]"
-                }`}
-                style={{ width: `${progressPct}%` }}
-              />
-            </div>
-          </div>
-        </div>
-
-        {isLimitExhausted && (
-          <div className="mt-4 flex items-start gap-2.5 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm font-medium text-red-700 dark:border-red-900/50 dark:bg-red-950/30 dark:text-red-300">
-            <AlertTriangle size={18} className="mt-0.5 shrink-0" />
-            <span>
-              You have reached your weekly lead limit. Your allowance will reset on Monday.
-            </span>
-          </div>
-        )}
-      </section>
+          )}
+          {!isSaveExhausted && saveCredits.isLow && (
+            <p className="mt-2 text-xs font-medium text-amber-600 dark:text-amber-400">
+              Low Save Credits ({saveCredits.available} left).{" "}
+              <Link to="/admin/subscription" className="underline">
+                Upgrade plan
+              </Link>
+            </p>
+          )}
+        </section>
+      </div>
 
       {/* Search Form Card */}
       <form onSubmit={handleSearch} className="data-card p-5 space-y-4">
@@ -435,7 +501,7 @@ export default function DiscoverLeads() {
 
         {searchMode === "text" ? (
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-5">
-            <div>
+            {/* <div>
               <label className="mb-1 block text-xs font-semibold text-slate-600 dark:text-slate-400">
                 Business Name / Keyword
               </label>
@@ -445,9 +511,9 @@ export default function DiscoverLeads() {
                 placeholder="e.g. Dental Clinic, Café"
                 className="field w-full"
               />
-            </div>
+            </div> */}
             <div>
-              <label className="mb-1 block text-xs font-semibold text-slate-600 dark:text-slate-400">
+              <label className="mb-1 block text-s font-semibold text-slate-600 dark:text-slate-400">
                 Business Category
               </label>
               <input
@@ -479,7 +545,7 @@ export default function DiscoverLeads() {
                 className="field w-full"
               />
             </div>
-            <div>
+            {/* <div>
               <label className="mb-1 block text-xs font-semibold text-slate-600 dark:text-slate-400">
                 Location / Area
               </label>
@@ -489,7 +555,7 @@ export default function DiscoverLeads() {
                 placeholder="e.g. Bandra West, Downtown"
                 className="field w-full"
               />
-            </div>
+            </div> */}
           </div>
         ) : (
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
@@ -554,22 +620,31 @@ export default function DiscoverLeads() {
         )}
 
         <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             <button
               type="submit"
-              disabled={searching}
+              disabled={searching || isSearchExhausted}
               className="btn-primary !bg-[#2563EB] hover:!bg-[#1d4ed8]"
             >
               {searching ? <Loader2 size={16} className="animate-spin" /> : <Search size={16} />}
-              {searching ? "Searching..." : "Search Businesses"}
+              {searching ? "Searching..." : "Search Businesses (1 Search Credit)"}
             </button>
             <button type="button" onClick={clearFilters} className="btn-secondary">
               <RotateCcw size={15} />
               Reset
             </button>
+            {isSearchExhausted && (
+              <Link
+                to="/admin/subscription"
+                className="btn-primary !bg-[#0B1528] hover:!bg-slate-800"
+              >
+                <Sparkles size={14} />
+                Upgrade for Search Credits
+              </Link>
+            )}
           </div>
           <span className="text-xs text-slate-400">
-            Searching and viewing basic details do not consume weekly lead credits.
+            1 Search Credit per search · Previewing details & page refresh use 0 credits.
           </span>
         </div>
       </form>
@@ -600,7 +675,7 @@ export default function DiscoverLeads() {
               No businesses found
             </p>
             <p className="max-w-md text-xs text-slate-500">
-              Try broadening your location, category, or keywords. Empty searches do not use any weekly credits.
+              Try broadening your location, category, or keywords.
             </p>
           </div>
         ) : (
@@ -619,9 +694,12 @@ export default function DiscoverLeads() {
                 const pid = place.placeId || `${place.name}-${index}`;
                 const isSaving = Boolean(savingPlaceIds[pid]);
                 const isSaved = Boolean(place.isSaved);
-                const saveDisabled = isSaved || isSaving || isLimitExhausted;
+                const saveDisabled = isSaved || isSaving || isSaveExhausted;
                 const savedLead = place.savedLead || null;
                 const savedLive = savedLead?.liveGoogleData || null;
+                const unlockedMapsUrl = isSaved
+                  ? savedLead?.googleMapsUrl || savedLive?.googleMapsUrl || place.googleMapsUrl
+                  : null;
                 const locationText =
                   place.locationLabel || [place.city, place.state].filter(Boolean).join(", ");
 
@@ -705,6 +783,19 @@ export default function DiscoverLeads() {
                                 </a>
                               </p>
                             )}
+                            {unlockedMapsUrl && (
+                              <p className="flex min-w-0 items-center gap-2">
+                                <ExternalLink size={14} className="shrink-0 text-slate-400" />
+                                <a
+                                  href={unlockedMapsUrl}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  className="truncate text-[#2563EB] hover:underline"
+                                >
+                                  {unlockedMapsUrl}
+                                </a>
+                              </p>
+                            )}
                             {savedLead.email && (
                               <p className="flex items-center gap-2">
                                 <Mail size={14} className="shrink-0 text-slate-400" />
@@ -738,9 +829,9 @@ export default function DiscoverLeads() {
                           <Eye size={14} />
                           {isSaved ? "View Full Details" : "View Basic Details"}
                         </button>
-                        {place.googleMapsUrl && (
+                        {isSaved && unlockedMapsUrl && (
                           <a
-                            href={place.googleMapsUrl}
+                            href={unlockedMapsUrl}
                             target="_blank"
                             rel="noopener noreferrer"
                             className="btn-secondary !min-h-[2rem] !px-2.5 !py-1 text-xs"
@@ -798,7 +889,7 @@ export default function DiscoverLeads() {
               <div className="flex justify-center pt-2">
                 <button
                   type="button"
-                  disabled={loadingMore}
+                  disabled={loadingMore || isSearchExhausted}
                   onClick={handleLoadMore}
                   className="btn-secondary"
                 >
@@ -808,7 +899,7 @@ export default function DiscoverLeads() {
                       Loading more...
                     </>
                   ) : (
-                    "Load More Results"
+                    "Load More Results (1 Search Credit)"
                   )}
                 </button>
               </div>
@@ -854,13 +945,12 @@ export default function DiscoverLeads() {
                     label="Contact Number Availability"
                     value={selectedPlace.hasPhone ? "Available" : "Not Available"}
                   />
-                  <DetailItem label="Google Maps URL" value={selectedPlace.googleMapsUrl} isLink />
                 </div>
 
                 <div className="flex items-start gap-2.5 rounded-xl border border-blue-200 bg-blue-50/70 p-3.5 text-xs text-slate-700 dark:border-blue-900/50 dark:bg-blue-950/30 dark:text-slate-200">
                   <Lock size={15} className="mt-0.5 shrink-0 text-[#2563EB]" />
                   <span>
-                    Save this lead to your CRM to unlock phone number, website URL, full address, Google rating, review count, email discovery, social profiles, website analysis, and Lead Score.
+                    Save this lead to your CRM to unlock phone number, website URL, Google Maps URL, full address, Google rating, review count, email discovery, social profiles, website analysis, and Lead Score.
                   </span>
                 </div>
               </>
@@ -936,7 +1026,7 @@ export default function DiscoverLeads() {
                     type="button"
                     disabled={
                       Boolean(savingPlaceIds[selectedPlace.placeId || selectedPlace.name]) ||
-                      isLimitExhausted
+                      isSaveExhausted
                     }
                     onClick={() => handleSaveLead(selectedPlace)}
                     className="btn-primary !bg-[#2563EB] hover:!bg-[#1d4ed8]"

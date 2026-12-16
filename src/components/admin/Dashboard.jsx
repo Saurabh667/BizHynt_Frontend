@@ -31,9 +31,11 @@ import { Link, useNavigate } from "react-router-dom";
 import toast from "react-hot-toast";
 
 import StatCard from "../common/StatCard";
+import CreditWalletSection from "./CreditWalletSection";
 
 import leadService from "../../services/leadService";
 import adminService from "../../services/adminService";
+import creditService from "../../services/creditService";
 import useAuthStore from "../../store/authStore";
 
 
@@ -60,14 +62,17 @@ function Dashboard() {
 
   // Workspace-wide counts (users, customers, domains, teams ...) for admins
   const [overview, setOverview] = useState(null);
+  const [walletState, setWalletState] = useState(null);
+  const [walletLoading, setWalletLoading] = useState(true);
 
 
   useEffect(() => {
     const loadDashboard = async () => {
       try {
         setLoading(true);
+        setWalletLoading(true);
 
-        const [dashboard, dashboardResponse, overviewResponse] =
+        const [dashboard, dashboardResponse, overviewResponse, walletResponse] =
           await Promise.all([
             leadService.getDashboardStats(),
             leadService.getStats(),
@@ -80,6 +85,7 @@ function Dashboard() {
                   return null;
                 })
               : Promise.resolve(null),
+            creditService.getWallet().catch(() => null),
           ]);
 
         // Dashboard statistics
@@ -99,6 +105,9 @@ function Dashboard() {
         if (overviewResponse?.overview) {
           setOverview(overviewResponse.overview);
         }
+        if (walletResponse) {
+          setWalletState(walletResponse);
+        }
       } catch (error) {
         console.error(error);
 
@@ -108,6 +117,7 @@ function Dashboard() {
         );
       } finally {
         setLoading(false);
+        setWalletLoading(false);
       }
     };
 
@@ -200,6 +210,15 @@ function Dashboard() {
       {/* -------------------------------- */}
       {/* Header */}
       {/* -------------------------------- */}
+
+      <div className="w-full">
+        <CreditWalletSection
+          wallet={walletState?.wallet}
+          subscription={walletState?.subscription}
+          freePlan={walletState?.freePlan}
+          loading={walletLoading}
+        />
+      </div>
 
       {/* -------------------------------- */}
       {/* FOLLOW-UPS — full width so the cards fill the whole row */}

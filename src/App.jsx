@@ -12,7 +12,9 @@ import Landing from "./pages/Landing";
 import DashboardLayout from "./components/layout/DashboardLayout";
 import SuperAdminRoute from "./components/common/SuperAdminRoute";
 import DiscoverLeads from "./components/admin/DiscoverLeads";
-import LeadLimitManagement from "./components/superadmin/LeadLimitManagement";
+import CreditWallet from "./components/admin/CreditWallet";
+import SubscriptionPage from "./components/admin/SubscriptionPage";
+import CreditManagement from "./components/superadmin/CreditManagement";
 import ProtectedRoute from "./components/common/ProtectedRoute";
 import AdminRoleRoute from "./components/common/AdminRoleRoute";
 
@@ -107,6 +109,18 @@ function App() {
             path="discover-leads"
             element={<DiscoverLeads />}
           />
+          <Route
+            path="credits"
+            element={<CreditWallet />}
+          />
+          <Route
+            path="buy-credits"
+            element={<SubscriptionPage />}
+          />
+          <Route
+            path="subscription"
+            element={<SubscriptionPage />}
+          />
 
 
           <Route
@@ -142,7 +156,8 @@ function App() {
           <Route path="social-media-customers/:id/edit" element={<AdminRoleRoute><SocialCustomerEditPage /></AdminRoleRoute>} />
           <Route path="social-media-customers/:id" element={<AdminRoleRoute><SocialCustomerDetails /></AdminRoleRoute>} />
           <Route path="activity" element={<AdminRoleRoute><AuditLogs /></AdminRoleRoute>} />
-          <Route path="lead-limits" element={<SuperAdminRoute><LeadLimitManagement /></SuperAdminRoute>} />
+          <Route path="credits-management" element={<SuperAdminRoute><CreditManagement /></SuperAdminRoute>} />
+          <Route path="lead-limits" element={<SuperAdminRoute><CreditManagement /></SuperAdminRoute>} />
           <Route path="users/:companyId" element={<AdminRoleRoute><SuperAdminCompanyDetail /></AdminRoleRoute>} />
           <Route path="users/:companyId/leads/:leadId" element={<AdminRoleRoute><SuperAdminLeadDetail /></AdminRoleRoute>} />
 

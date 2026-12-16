@@ -65,9 +65,144 @@ const getLeadUsageStats = async () => {
   return response.data;
 };
 
+const getCreditConfig = async () => {
+  const response = await api.get("/admin/credits/config");
+  return response.data;
+};
+
+const updateCreditConfig = async (payload) => {
+  const response = await api.patch("/admin/credits/config", payload);
+  return response.data;
+};
+
+const getAdminPlans = async () => {
+  const response = await api.get("/admin/credits/plans");
+  return response.data;
+};
+
+const updateAdminPlan = async (planId, payload) => {
+  const response = await api.patch(`/admin/credits/plans/${planId}`, payload);
+  return response.data;
+};
+
+const createAdminPlan = async (payload) => {
+  const response = await api.post("/admin/credits/plans", payload);
+  return response.data;
+};
+
+const deleteAdminPlan = async (planId) => {
+  const response = await api.delete(`/admin/credits/plans/${planId}`);
+  return response.data;
+};
+
+const getAdminUserCredits = async (params = {}) => {
+  const response = await api.get("/admin/credits/users", { params });
+  return response.data;
+};
+
+const getAdminUserCreditDetail = async (userId) => {
+  const response = await api.get(`/admin/credits/users/${userId}`);
+  return response.data;
+};
+
+const adjustUserCredits = async (userId, payload) => {
+  const response = await api.post(`/admin/credits/users/${userId}/adjust`, payload);
+  return response.data;
+};
+
+const getAdminSubscriptions = async (params = {}) => {
+  const response = await api.get("/admin/subscriptions", { params });
+  return response.data;
+};
+
+const getAdminPayments = async (params = {}) => {
+  const response = await api.get("/admin/payments", { params });
+  return response.data;
+};
+
+const refundAdminPayment = async (paymentId, reason) => {
+  const response = await api.post(`/admin/payments/${paymentId}/refund`, { reason });
+  return response.data;
+};
+
+const getAdminCoupons = async (params = {}) => {
+  const response = await api.get("/admin/coupons", { params });
+  return response.data;
+};
+
+const generateCouponCode = async (prefix = "BIZ") => {
+  const response = await api.post("/admin/coupons/generate-code", { prefix });
+  return response.data;
+};
+
+const createAdminCoupon = async (payload) => {
+  const response = await api.post("/admin/coupons", payload);
+  return response.data;
+};
+
+const getAdminCouponDetail = async (couponId) => {
+  const response = await api.get(`/admin/coupons/${couponId}`);
+  return response.data;
+};
+
+const updateAdminCoupon = async (couponId, payload) => {
+  const response = await api.patch(`/admin/coupons/${couponId}`, payload);
+  return response.data;
+};
+
+const toggleAdminCouponStatus = async (couponId, isActive) => {
+  const response = await api.patch(`/admin/coupons/${couponId}/status`, { isActive });
+  return response.data;
+};
+
+const getAdminCouponRedemptions = async (params = {}) => {
+  const response = await api.get("/admin/coupons/redemptions", { params });
+  return response.data;
+};
+
 const getUserProfile=getCompanyProfile;
 const getUserLeads=getCompanyLeads;
 const getUserLeadDetail=getCompanyLeadDetail;
+
+const getAdminUsersAnalytics = async (params = {}) => {
+  const response = await api.get("/admin/users", { params });
+  return response.data;
+};
+
+const getAdminUserOverview = async (userId) => {
+  const response = await api.get(`/admin/users/${userId}/overview`);
+  return response.data;
+};
+
+const manageAdminUserSubscription = async (userId, payload) => {
+  const response = await api.post(`/admin/users/${userId}/subscription`, payload);
+  return response.data;
+};
+
+const getAdminUserSavedLeads = async (userId, params = {}) => {
+  const response = await api.get(`/admin/users/${userId}/leads`, { params });
+  return response.data;
+};
+
+const getAdminUserSearches = async (userId, params = {}) => {
+  const response = await api.get(`/admin/users/${userId}/searches`, { params });
+  return response.data;
+};
+
+const getAdminUserTransactions = async (userId, params = {}) => {
+  const response = await api.get(`/admin/users/${userId}/transactions`, { params });
+  return response.data;
+};
+
+const getAdminUserPayments = async (userId, params = {}) => {
+  const response = await api.get(`/admin/users/${userId}/payments`, { params });
+  return response.data;
+};
+
+const getAdminUserTimeline = async (userId, params = {}) => {
+  const response = await api.get(`/admin/users/${userId}/timeline`, { params });
+  return response.data;
+};
 
 const adminService = {
   getAuditLogs,
@@ -86,6 +221,33 @@ const adminService = {
   getDefaultLeadLimit,
   updateDefaultLeadLimit,
   getLeadUsageStats,
+  getCreditConfig,
+  updateCreditConfig,
+  getAdminPlans,
+  createAdminPlan,
+  updateAdminPlan,
+  deleteAdminPlan,
+  getAdminUserCredits,
+  getAdminUserCreditDetail,
+  adjustUserCredits,
+  getAdminSubscriptions,
+  getAdminPayments,
+  refundAdminPayment,
+  getAdminCoupons,
+  generateCouponCode,
+  createAdminCoupon,
+  getAdminCouponDetail,
+  updateAdminCoupon,
+  toggleAdminCouponStatus,
+  getAdminCouponRedemptions,
+  getAdminUsersAnalytics,
+  getAdminUserOverview,
+  manageAdminUserSubscription,
+  getAdminUserSavedLeads,
+  getAdminUserSearches,
+  getAdminUserTransactions,
+  getAdminUserPayments,
+  getAdminUserTimeline,
 };
 
 export default adminService;
