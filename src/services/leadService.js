@@ -216,6 +216,11 @@ const saveDiscoveredLead = async (data) => {
   return response.data;
 };
 
+const bulkSaveDiscoveredLeads = async (data) => {
+  const response = await api.post("/leads/bulk-save/", data);
+  return response.data;
+};
+
 const getWeeklyUsage = async () => {
   const response = await api.get("/leads/weekly-usage");
   return response.data;
@@ -254,6 +259,7 @@ const leadService = {
   discoverLeads,
   getDiscoveredPlaceDetails,
   saveDiscoveredLead,
+  bulkSaveDiscoveredLeads,
   getWeeklyUsage,
   enrichLead,
 };

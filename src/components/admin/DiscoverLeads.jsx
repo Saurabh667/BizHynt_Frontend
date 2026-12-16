@@ -86,6 +86,9 @@ export default function DiscoverLeads() {
   const [searchError, setSearchError] = useState("");
 
   const [savingPlaceIds, setSavingPlaceIds] = useState({});
+  const [selectedPlaceIds, setSelectedPlaceIds] = useState([]);
+  const [bulkSaving, setBulkSaving] = useState(false);
+  const [bulkSaveSummary, setBulkSaveSummary] = useState(null);
   const [selectedPlace, setSelectedPlace] = useState(null);
   const [loadingSavedDetails, setLoadingSavedDetails] = useState(false);
 
@@ -185,6 +188,8 @@ export default function DiscoverLeads() {
     try {
       setSearching(true);
       setHasSearched(true);
+      setSelectedPlaceIds([]);
+      setBulkSaveSummary(null);
       const reqId = makeRequestId();
       const data = await leadService.discoverLeads(buildSearchParams(null, reqId));
       setResults(data.results || []);
@@ -298,14 +303,167 @@ export default function DiscoverLeads() {
     }
   };
 
+  const toggleSelectPlace = (placeId) => {
+    if (!placeId || bulkSaving) return;
+    setSelectedPlaceIds((prev) =>
+      prev.includes(placeId) ? prev.filter((id) => id !== placeId) : [...prev, placeId]
+    );
+  };
+
+  const selectablePlaces = results.filter((item) => !item.isSaved && Boolean(item.placeId));
+  const selectedPlaceCount = selectedPlaceIds.length;
+  const allSelectableSelected =
+    selectablePlaces.length > 0 &&
+    selectablePlaces.every((item) => selectedPlaceIds.includes(item.placeId));
+
+  const handleToggleSelectAllUnsaved = () => {
+    if (bulkSaving) return;
+    if (allSelectableSelected) {
+      setSelectedPlaceIds([]);
+    } else {
+      setSelectedPlaceIds(selectablePlaces.map((item) => item.placeId));
+    }
+  };
+
+  const handleClearSelection = () => {
+    if (bulkSaving) return;
+    setSelectedPlaceIds([]);
+  };
+
+  const applyBulkSaveResponse = (resData) => {
+    if (resData?.wallet) {
+      setWallet(resData.wallet);
+    }
+    const items = Array.isArray(resData?.results) ? resData.results : [];
+    const byPlaceId = new Map();
+    const resolvedIds = new Set();
+
+    items.forEach((entry) => {
+      if (entry?.place_id) {
+        byPlaceId.set(entry.place_id, entry);
+        if (entry.status === "saved" || entry.status === "duplicate") {
+          resolvedIds.add(entry.place_id);
+        }
+      }
+    });
+
+    if (byPlaceId.size > 0) {
+      setResults((prev) =>
+        prev.map((item) => {
+          const match = item.placeId ? byPlaceId.get(item.placeId) : null;
+          if (!match) return item;
+          if (match.status === "saved" || match.status === "duplicate") {
+            return {
+              ...item,
+              isSaved: true,
+              savedLeadId: match.lead_id || item.savedLeadId,
+              savedLead: match.lead || item.savedLead || null,
+            };
+          }
+          return item;
+        })
+      );
+      if (selectedPlace?.placeId && byPlaceId.has(selectedPlace.placeId)) {
+        const modalMatch = byPlaceId.get(selectedPlace.placeId);
+        if (modalMatch.status === "saved" || modalMatch.status === "duplicate") {
+          setSelectedPlace((prev) =>
+            prev
+              ? {
+                  ...prev,
+                  isSaved: true,
+                  savedLeadId: modalMatch.lead_id || prev.savedLeadId,
+                  savedLead: modalMatch.lead || prev.savedLead || null,
+                }
+              : prev
+          );
+        }
+      }
+    }
+
+    if (resolvedIds.size > 0) {
+      setSelectedPlaceIds((prev) => prev.filter((id) => !resolvedIds.has(id)));
+    }
+  };
+
+  const handleBulkSave = async () => {
+    if (bulkSaving || selectedPlaceCount === 0) return;
+
+    if (isSaveExhausted) {
+      toast.error("Save Credits exhausted. Upgrade to Pro to save more leads.");
+      return;
+    }
+
+    const chosenPlaces = results.filter(
+      (item) => !item.isSaved && item.placeId && selectedPlaceIds.includes(item.placeId)
+    );
+    if (chosenPlaces.length === 0) return;
+
+    setBulkSaving(true);
+    setBulkSaveSummary(null);
+    try {
+      const payload = {
+        leads: chosenPlaces.map((place) => ({
+          place_id: place.placeId,
+          name: place.name,
+          category: place.category,
+          city: place.city,
+          state: place.state,
+          country: place.country,
+        })),
+        domainTypeId: selectedDomainId !== "auto" ? Number(selectedDomainId) : undefined,
+        enrichMode: "async",
+        fetchPlaceDetails: false,
+      };
+
+      const res = await leadService.bulkSaveDiscoveredLeads(payload);
+      applyBulkSaveResponse(res);
+
+      const summary = res.summary || {
+        total: chosenPlaces.length,
+        saved: 0,
+        duplicates: 0,
+        failed: 0,
+      };
+      setBulkSaveSummary(summary);
+
+      const parts = [`Saved ${summary.saved} lead${summary.saved === 1 ? "" : "s"}`];
+      if (summary.duplicates > 0) {
+        parts.push(`${summary.duplicates} duplicate${summary.duplicates === 1 ? "" : "s"}`);
+      }
+      if (summary.failed > 0) {
+        parts.push(`${summary.failed} failed`);
+      }
+      if (summary.saved > 0) {
+        toast.success(parts.join(" · "));
+      } else if (summary.duplicates > 0 && summary.failed === 0) {
+        toast("All selected leads are already in your CRM (0 Save Credits used).", { icon: "ℹ️" });
+      } else {
+        toast.error(parts.join(" · "));
+      }
+    } catch (error) {
+      const resData = error.response?.data || {};
+      applyBulkSaveResponse(resData);
+      if (resData.summary) {
+        setBulkSaveSummary(resData.summary);
+      }
+      toast.error(
+        resData.message || "Failed to save selected leads. Please try again."
+      );
+    } finally {
+      setBulkSaving(false);
+    }
+  };
+
   const handleOpenDetails = async (place) => {
     setSelectedPlace(place);
-    if (!place.isSaved || place.savedLead || !place.placeId) {
+    if (!place?.isSaved || place.savedLead || !place.placeId || loadingSavedDetails) {
       return;
     }
     try {
       setLoadingSavedDetails(true);
-      const res = await leadService.getDiscoveredPlaceDetails(place.placeId);
+      const res = await leadService.getDiscoveredPlaceDetails(place.placeId, {
+        refreshGoogle: false,
+      });
       if (res?.lead) {
         setResults((prev) =>
           prev.map((item) =>
@@ -689,11 +847,89 @@ export default function DiscoverLeads() {
               </span>
             </div>
 
+            {selectablePlaces.length > 0 && (
+              <div className="data-card flex flex-wrap items-center justify-between gap-3 px-4 py-3">
+                <div className="flex flex-wrap items-center gap-3">
+                  <label className="inline-flex cursor-pointer items-center gap-2 text-xs font-semibold text-slate-700 dark:text-slate-200">
+                    <input
+                      type="checkbox"
+                      checked={allSelectableSelected}
+                      disabled={bulkSaving}
+                      onChange={handleToggleSelectAllUnsaved}
+                      className="h-4 w-4 rounded border-slate-300 accent-[#2563EB]"
+                    />
+                    Select All Unsaved ({selectablePlaces.length})
+                  </label>
+
+                  {selectedPlaceCount > 0 && (
+                    <>
+                      <span className="rounded-full bg-blue-50 px-2.5 py-0.5 text-xs font-semibold text-[#2563EB] dark:bg-blue-500/15 dark:text-blue-300">
+                        {selectedPlaceCount} selected
+                      </span>
+                      <button
+                        type="button"
+                        onClick={handleClearSelection}
+                        disabled={bulkSaving}
+                        className="text-xs font-medium text-slate-500 hover:text-slate-700 dark:text-slate-400 dark:hover:text-slate-200"
+                      >
+                        Clear
+                      </button>
+                    </>
+                  )}
+                </div>
+
+                <button
+                  type="button"
+                  onClick={handleBulkSave}
+                  disabled={bulkSaving || selectedPlaceCount === 0 || isSaveExhausted}
+                  className="btn-primary !min-h-[2.15rem] !bg-[#2563EB] !px-4 !py-1.5 text-xs hover:!bg-[#1d4ed8] disabled:cursor-not-allowed disabled:opacity-50"
+                >
+                  {bulkSaving ? (
+                    <>
+                      <Loader2 size={14} className="animate-spin" />
+                      Saving {selectedPlaceCount} Lead{selectedPlaceCount === 1 ? "" : "s"}...
+                    </>
+                  ) : (
+                    <>
+                      <BookmarkCheck size={14} />
+                      Save Selected ({selectedPlaceCount})
+                    </>
+                  )}
+                </button>
+              </div>
+            )}
+
+            {bulkSaveSummary && (
+              <div className="data-card flex flex-wrap items-center justify-between gap-3 border border-blue-200 bg-blue-50/60 px-4 py-2.5 text-xs dark:border-blue-900/50 dark:bg-blue-950/20">
+                <div className="flex flex-wrap items-center gap-3">
+                  <span className="font-semibold text-[#0B1528] dark:text-white">
+                    Bulk Save Result:
+                  </span>
+                  <span className="rounded-full bg-emerald-100 px-2.5 py-0.5 font-semibold text-emerald-800 dark:bg-emerald-900/40 dark:text-emerald-300">
+                    Saved: {bulkSaveSummary.saved}
+                  </span>
+                  <span className="rounded-full bg-amber-100 px-2.5 py-0.5 font-semibold text-amber-800 dark:bg-amber-900/40 dark:text-amber-300">
+                    Duplicates: {bulkSaveSummary.duplicates}
+                  </span>
+                  <span className="rounded-full bg-red-100 px-2.5 py-0.5 font-semibold text-red-800 dark:bg-red-900/40 dark:text-red-300">
+                    Failed: {bulkSaveSummary.failed}
+                  </span>
+                </div>
+                <Link
+                  to="/admin/leads"
+                  className="font-semibold text-[#2563EB] hover:underline"
+                >
+                  View Saved Leads →
+                </Link>
+              </div>
+            )}
+
             <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
               {results.map((place, index) => {
                 const pid = place.placeId || `${place.name}-${index}`;
-                const isSaving = Boolean(savingPlaceIds[pid]);
+                const isSaving = Boolean(savingPlaceIds[pid]) || (bulkSaving && selectedPlaceIds.includes(place.placeId));
                 const isSaved = Boolean(place.isSaved);
+                const isSelected = Boolean(place.placeId && selectedPlaceIds.includes(place.placeId));
                 const saveDisabled = isSaved || isSaving || isSaveExhausted;
                 const savedLead = place.savedLead || null;
                 const savedLive = savedLead?.liveGoogleData || null;
@@ -706,19 +942,33 @@ export default function DiscoverLeads() {
                 return (
                   <article
                     key={pid}
-                    className="data-card flex flex-col justify-between p-5 transition hover:border-blue-300 dark:hover:border-blue-800"
+                    className={`data-card flex flex-col justify-between p-5 transition hover:border-blue-300 dark:hover:border-blue-800 ${
+                      isSelected ? "border-[#2563EB] ring-1 ring-[#2563EB]/30" : ""
+                    }`}
                   >
                     <div className="space-y-3">
                       <div className="flex items-start justify-between gap-3">
-                        <div className="min-w-0">
-                          <h3 className="truncate text-base font-bold text-[#0B1528] dark:text-white">
-                            {place.name || "Unnamed Business"}
-                          </h3>
-                          {place.category && (
-                            <span className="mt-1 inline-flex rounded-full bg-blue-50 px-2.5 py-0.5 text-xs font-semibold text-[#2563EB] dark:bg-blue-500/10 dark:text-blue-300">
-                              {place.category}
-                            </span>
+                        <div className="flex min-w-0 items-start gap-2.5">
+                          {!isSaved && place.placeId && (
+                            <input
+                              type="checkbox"
+                              checked={isSelected}
+                              disabled={bulkSaving}
+                              onChange={() => toggleSelectPlace(place.placeId)}
+                              aria-label={`Select ${place.name || "business"}`}
+                              className="mt-1 h-4 w-4 shrink-0 cursor-pointer rounded border-slate-300 accent-[#2563EB]"
+                            />
                           )}
+                          <div className="min-w-0">
+                            <h3 className="truncate text-base font-bold text-[#0B1528] dark:text-white">
+                              {place.name || "Unnamed Business"}
+                            </h3>
+                            {place.category && (
+                              <span className="mt-1 inline-flex rounded-full bg-blue-50 px-2.5 py-0.5 text-xs font-semibold text-[#2563EB] dark:bg-blue-500/10 dark:text-blue-300">
+                                {place.category}
+                              </span>
+                            )}
+                          </div>
                         </div>
 
                         {isSaved ? (

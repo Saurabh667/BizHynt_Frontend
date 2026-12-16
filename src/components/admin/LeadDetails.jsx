@@ -7,7 +7,7 @@ import {
   Share2,
   Globe, Star, Gauge,
   MessageCircle, Camera, Briefcase, Video, ExternalLink, Inbox, MapPinned,
-  Images, Quote,
+  Images, Quote, RefreshCw,
 } from "lucide-react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { useEffect, useState } from "react";
@@ -221,17 +221,20 @@ function Field({ label, value }) {
   );
 }
 
-function SectionCard({ icon, title, subtitle, children }) {
+function SectionCard({ icon, title, subtitle, action = null, children }) {
   return (
     <section className="data-card p-5 sm:p-6">
-      <div className="mb-5 flex items-center gap-3">
-        <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-indigo-100 text-indigo-600 dark:bg-indigo-500/10 dark:text-indigo-400">
-          {icon}
+      <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
+        <div className="flex items-center gap-3">
+          <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-indigo-100 text-indigo-600 dark:bg-indigo-500/10 dark:text-indigo-400">
+            {icon}
+          </div>
+          <div>
+            <h2 className="text-lg font-bold text-gray-900 dark:text-white">{title}</h2>
+            {subtitle && <p className="mt-0.5 text-sm text-gray-500 dark:text-gray-400">{subtitle}</p>}
+          </div>
         </div>
-        <div>
-          <h2 className="text-lg font-bold text-gray-900 dark:text-white">{title}</h2>
-          {subtitle && <p className="mt-0.5 text-sm text-gray-500 dark:text-gray-400">{subtitle}</p>}
-        </div>
+        {action}
       </div>
       {children}
     </section>
@@ -281,6 +284,7 @@ function LeadDetails() {
   const [assignmentBusy, setAssignmentBusy] = useState(false);
   const [confirmUnassign, setConfirmUnassign] = useState(false);
   const [enriching, setEnriching] = useState(false);
+  const [refreshingGoogle, setRefreshingGoogle] = useState(false);
 
   const mergeLeadUpdate = (nextLead) => {
     setLead((prev) => ({
@@ -292,8 +296,13 @@ function LeadDetails() {
   const fetchLead = async () => {
     try {
       setLoading(true);
-      const response = await leadService.getLeadById(id);
-      setLead(response.lead);
+      const response = await leadService.getLeadById(id, { refreshGoogle: false });
+      setLead((prev) => ({
+        ...response.lead,
+        liveGoogleData:
+          response.lead?.liveGoogleData ??
+          (prev?.id === response.lead?.id ? prev?.liveGoogleData ?? null : null),
+      }));
     } catch (error) {
       console.error("Failed to fetch lead:", error);
       toast.error(error.response?.data?.message || "Failed to load lead");
@@ -333,6 +342,28 @@ function LeadDetails() {
       toast.error(error.response?.data?.message || "Website enrichment failed");
     } finally {
       setEnriching(false);
+    }
+  };
+
+  const handleRefreshGoogle = async () => {
+    if (!lead?.googlePlaceId || refreshingGoogle) return;
+    try {
+      setRefreshingGoogle(true);
+      const res = await leadService.getLeadById(id, { refreshGoogle: true });
+      if (res?.lead) {
+        mergeLeadUpdate(res.lead);
+      }
+      if (res?.googleRefreshError) {
+        toast.error(res.googleRefreshError);
+      } else if (res?.lead?.liveGoogleData) {
+        toast.success("Google information refreshed");
+      } else {
+        toast.error("Unable to refresh Google information right now.");
+      }
+    } catch (error) {
+      toast.error(error.response?.data?.message || "Failed to refresh Google information");
+    } finally {
+      setRefreshingGoogle(false);
     }
   };
   const handleAssign = async () => { if (!transferTo) return toast.error("Select a user"); try { setAssignmentBusy(true); await leadService.assignLead(id, Number(transferTo)); toast.success("Lead assigned"); setTransferTo(""); await fetchLead() } catch (e) { toast.error(e.response?.data?.message || "Assignment failed") } finally { setAssignmentBusy(false) } };
@@ -921,12 +952,25 @@ function LeadDetails() {
               </SectionCard>
             )}
 
-            {/* Google Information (stored or live-hydrated via Place ID) */}
-            {(lead.googleRating || lead.googleReviewCount || lead.googleReviewsUrl || lead.googleMapsUrl || lead.liveGoogleData) && (
+            {/* Google Information (stored or manually refreshed via Place ID) */}
+            {(lead.googlePlaceId || lead.googleRating || lead.googleReviewCount || lead.googleReviewsUrl || lead.googleMapsUrl || lead.liveGoogleData) && (
               <SectionCard
                 icon={<Star size={17} />}
                 title="Google Information"
-                subtitle={lead.liveGoogleData ? "Live data hydrated via Google Place ID · Powered by Google" : undefined}
+                subtitle={lead.liveGoogleData ? "Live data refreshed via Google Place ID · Powered by Google" : undefined}
+                action={
+                  lead.googlePlaceId ? (
+                    <button
+                      type="button"
+                      disabled={refreshingGoogle}
+                      onClick={handleRefreshGoogle}
+                      className="btn-secondary !min-h-[2rem] !px-3 !py-1 text-xs"
+                    >
+                      <RefreshCw size={13} className={refreshingGoogle ? "animate-spin" : ""} />
+                      {refreshingGoogle ? "Refreshing..." : "Refresh Google Information"}
+                    </button>
+                  ) : null
+                }
               >
                 <div className="grid gap-6 sm:grid-cols-2 lg:grid-cols-3">
                   <Field label="Google Rating" value={lead.liveGoogleData?.googleRating ?? lead.googleRating} />
