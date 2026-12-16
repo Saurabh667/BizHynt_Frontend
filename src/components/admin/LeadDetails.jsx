@@ -320,7 +320,11 @@ function LeadDetails() {
 
   useEffect(() => {
     if (!lead?.id) return undefined;
-    if (lead.enrichmentStatus !== "pending" && lead.enrichmentStatus !== "processing") {
+    if (
+      lead.enrichmentStatus !== "pending" &&
+      lead.enrichmentStatus !== "enriching" &&
+      lead.enrichmentStatus !== "processing"
+    ) {
       return undefined;
     }
     const timer = setTimeout(() => {
@@ -332,7 +336,14 @@ function LeadDetails() {
   }, [id, lead?.id, lead?.enrichmentStatus]);
 
   const handleEnrichWebsite = async (force = false) => {
-    if (!lead?.website || enriching || lead?.enrichmentStatus === "processing") return;
+    if (
+      !lead?.website ||
+      enriching ||
+      lead?.enrichmentStatus === "enriching" ||
+      lead?.enrichmentStatus === "processing"
+    ) {
+      return;
+    }
     try {
       setEnriching(true);
       const res = await leadService.enrichLead(id, { force });
@@ -861,103 +872,198 @@ function LeadDetails() {
 
         {true && (
           <>
-            {/* Business Information */}
-            {(lead.company || lead.address || lead.liveGoogleData?.formattedAddress || lead.website || lead.websiteStatus || lead.primaryDomain || lead.finalDomain || lead.country || lead.state || lead.city || lead.pincode) && (
+            {/* 1. Business Information */}
+            {(lead.company || lead.name || lead.address || lead.primaryDomain || lead.finalDomain || lead.country || lead.state || lead.city || lead.pincode) && (
               <SectionCard icon={<Building2 size={17} />} title="Business Information">
                 <div className="grid gap-6 sm:grid-cols-2 lg:grid-cols-3">
                   <Field label="Business Name" value={lead.name} />
-                  <Field label="Phone" value={lead.phone || lead.liveGoogleData?.phone} />
-                  <Field label="Email" value={lead.email} />
-                  <Field label="Address" value={lead.address || lead.liveGoogleData?.formattedAddress} />
+                  <Field label="Company" value={lead.company} />
                   <Field label="Primary Domain / Sector" value={lead.primaryDomain} />
                   <Field label="Final Domain / Sub-sector" value={lead.finalDomain} />
-                  <Field label="Country" value={lead.country} />
-                  <Field label="State" value={lead.state} />
+                  <Field label="Address" value={lead.address} />
                   <Field label="City" value={lead.city} />
+                  <Field label="State" value={lead.state} />
+                  <Field label="Country" value={lead.country} />
                   <Field label="Pincode" value={lead.pincode} />
-                  <Field label="Website" value={lead.website} />
-                  <Field label="Website Status" value={lead.websiteStatus} />
                 </div>
-                {lead.website && (
-                  <div className="mt-5">
-                    <LinkTile icon={<Globe size={17} />} tone="blue" label="Visit Website" href={lead.website} />
+              </SectionCard>
+            )}
+
+            {/* 2. Contact Information (First-Party Extracted & Verified vs Unverified Google) */}
+            {(lead.phone || lead.email || lead.whatsappNumber || lead.contactPageUrl || lead.contactFormUrl || lead.allEmails || lead.liveGoogleData?.phone) && (
+              <SectionCard
+                icon={<Phone size={17} />}
+                title="Contact Information"
+                subtitle={
+                  lead.enrichmentMetadata?.verifiedContacts
+                    ? "Verified first-party business contact details extracted directly from the company website."
+                    : "Contact channels associated with this lead."
+                }
+              >
+                <div className="grid gap-6 sm:grid-cols-2 lg:grid-cols-3">
+                  <div>
+                    <div className="flex items-center gap-2">
+                      <p className="text-xs font-medium uppercase tracking-wide text-slate-400">
+                        Business Phone
+                      </p>
+                      {lead.phone ? (
+                        <span className="rounded-full bg-emerald-100 px-2 py-0.5 text-[10px] font-semibold text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-300">
+                          Verified First-Party
+                        </span>
+                      ) : lead.liveGoogleData?.phone ? (
+                        <span className="rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-semibold text-amber-700 dark:bg-amber-500/15 dark:text-amber-300">
+                          Google Live (Transient)
+                        </span>
+                      ) : null}
+                    </div>
+                    {lead.phone || lead.liveGoogleData?.phone ? (
+                      <a
+                        href={`tel:${String(lead.phone || lead.liveGoogleData?.phone || "").replace(/[^0-9+]/g, "")}`}
+                        className="mt-1 inline-flex items-center gap-1.5 text-sm font-semibold text-[#2563EB] hover:underline"
+                      >
+                        <Phone size={14} />
+                        {lead.phone || lead.liveGoogleData?.phone}
+                      </a>
+                    ) : (
+                      <p className="mt-1 text-sm text-slate-400">Not available</p>
+                    )}
+                    {lead.enrichmentMetadata?.phones?.[0]?.sourceUrl && (
+                      <p className="mt-1 truncate text-[11px] text-slate-400">
+                        Source: {lead.enrichmentMetadata.phones[0].sourceUrl}
+                      </p>
+                    )}
+                  </div>
+
+                  <div>
+                    <div className="flex items-center gap-2">
+                      <p className="text-xs font-medium uppercase tracking-wide text-slate-400">
+                        Official Email
+                      </p>
+                      {lead.email && (
+                        <span className="rounded-full bg-emerald-100 px-2 py-0.5 text-[10px] font-semibold text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-300">
+                          {lead.emailSource ? "Verified Extracted" : "Provided"}
+                        </span>
+                      )}
+                    </div>
+                    {lead.email ? (
+                      <a
+                        href={`mailto:${lead.email}`}
+                        className="mt-1 inline-flex items-center gap-1.5 break-all text-sm font-semibold text-[#2563EB] hover:underline"
+                      >
+                        <Mail size={14} />
+                        {lead.email}
+                      </a>
+                    ) : (
+                      <p className="mt-1 text-sm text-slate-400">Not available</p>
+                    )}
+                    {(lead.enrichmentMetadata?.emails?.[0]?.sourceUrl || lead.emailSource) && (
+                      <p className="mt-1 truncate text-[11px] text-slate-400">
+                        Source: {lead.enrichmentMetadata?.emails?.[0]?.sourceUrl || lead.emailSource}
+                      </p>
+                    )}
+                  </div>
+
+                  <div>
+                    <div className="flex items-center gap-2">
+                      <p className="text-xs font-medium uppercase tracking-wide text-slate-400">
+                        WhatsApp
+                      </p>
+                      {lead.whatsappNumber && (
+                        <span className="rounded-full bg-emerald-100 px-2 py-0.5 text-[10px] font-semibold text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-300">
+                          Public Link
+                        </span>
+                      )}
+                    </div>
+                    {lead.whatsappNumber ? (
+                      <a
+                        href={`https://wa.me/${lead.whatsappNumber.replace(/\D/g, "")}`}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="mt-1 inline-flex items-center gap-1.5 text-sm font-semibold text-emerald-600 hover:underline dark:text-emerald-400"
+                      >
+                        <MessageCircle size={14} />
+                        {lead.whatsappNumber}
+                      </a>
+                    ) : (
+                      <p className="mt-1 text-sm text-slate-400">Not available</p>
+                    )}
+                  </div>
+
+                  <Field label="Email Type" value={lead.emailType} />
+                  <Field label="Email Count" value={lead.emailCount} />
+                  <Field label="All Extracted Emails" value={lead.allEmails} />
+                </div>
+
+                {(lead.contactPageUrl || lead.contactFormUrl) && (
+                  <div className="mt-5 grid gap-3 sm:grid-cols-2">
+                    {lead.contactPageUrl && (
+                      <LinkTile
+                        icon={<ExternalLink size={17} />}
+                        tone="blue"
+                        label="Contact Page"
+                        href={lead.contactPageUrl}
+                      />
+                    )}
+                    {lead.contactFormUrl && (
+                      <LinkTile
+                        icon={<Inbox size={17} />}
+                        tone="indigo"
+                        label="Contact Form"
+                        href={lead.contactFormUrl}
+                      />
+                    )}
                   </div>
                 )}
               </SectionCard>
             )}
 
-            {/* Website Analysis */}
-            {(lead.website || lead.https || lead.mobileResponsive || lead.pageSpeed || lead.outdatedIndicators || lead.leadScore || lead.enrichmentStatus) && (
-              <SectionCard
-                icon={<Gauge size={17} />}
-                title="Website Analysis"
-                subtitle={
-                  lead.enrichmentStatus === "pending" || lead.enrichmentStatus === "processing"
-                    ? "Analyzing business website in the background..."
-                    : lead.enrichedAt
-                      ? `Last analyzed ${new Date(lead.enrichedAt).toLocaleString("en-IN")}`
-                      : "First-party website audit and lead scoring."
-                }
-              >
-                <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <span className="text-xs font-semibold uppercase tracking-wide text-slate-400">
-                      Enrichment Status:
-                    </span>
-                    <span
-                      className={`inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-semibold capitalize ${
-                        lead.enrichmentStatus === "completed"
-                          ? "bg-emerald-100 text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-300"
-                          : lead.enrichmentStatus === "failed"
-                            ? "bg-red-100 text-red-700 dark:bg-red-500/15 dark:text-red-300"
-                            : lead.enrichmentStatus === "pending" || lead.enrichmentStatus === "processing"
-                              ? "bg-blue-100 text-blue-700 dark:bg-blue-500/15 dark:text-blue-300"
-                              : "bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300"
-                      }`}
-                    >
-                      {lead.enrichmentStatus || "Not run"}
-                    </span>
-                    {lead.enrichmentError && (
-                      <span className="text-xs text-red-600 dark:text-red-400">
-                        {lead.enrichmentError}
-                      </span>
-                    )}
-                  </div>
-
-                  {lead.website && (
-                    <button
-                      type="button"
-                      disabled={enriching || lead.enrichmentStatus === "processing"}
-                      onClick={() => handleEnrichWebsite(lead.enrichmentStatus === "completed")}
-                      className="btn-secondary !min-h-[2rem] !px-3 !py-1 text-xs"
-                    >
-                      {enriching || lead.enrichmentStatus === "processing"
-                        ? "Analyzing..."
-                        : lead.enrichmentStatus === "failed"
-                          ? "Retry Analysis"
-                          : lead.enrichmentStatus === "completed"
-                            ? "Re-analyze Website"
-                            : "Analyze Website"}
-                    </button>
-                  )}
-                </div>
-
+            {/* 3. Website Information */}
+            {(lead.website || lead.websiteStatus || lead.https || lead.mobileResponsive || lead.pageSpeed || lead.outdatedIndicators || lead.leadScore != null) && (
+              <SectionCard icon={<Globe size={17} />} title="Website Information">
                 <div className="grid gap-6 sm:grid-cols-2 lg:grid-cols-3">
+                  <Field label="Official Website URL" value={lead.website} />
+                  <Field label="Website Status" value={lead.websiteStatus} />
                   <Field label="HTTPS" value={lead.https} />
                   <Field label="Mobile Responsive" value={lead.mobileResponsive} />
                   <Field label="Page Speed" value={lead.pageSpeed} />
                   <Field label="Outdated Indicators" value={lead.outdatedIndicators} />
                   <Field label="Lead Score" value={lead.leadScore} />
                 </div>
+                {lead.website && (
+                  <div className="mt-5">
+                    <LinkTile icon={<Globe size={17} />} tone="blue" label="Open Official Website" href={lead.website} />
+                  </div>
+                )}
               </SectionCard>
             )}
 
-            {/* Google Information (stored or manually refreshed via Place ID) */}
+            {/* 4. Social Media Profiles */}
+            {(lead.facebook || lead.instagram || lead.linkedin || lead.youtube || lead.enrichmentMetadata?.otherSocials?.twitter || lead.socialMediaFound || lead.socialMediaLinks) && (
+              <SectionCard icon={<Share2 size={17} />} title="Social Media Profiles">
+                <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+                  {lead.linkedin && <LinkTile icon={<Briefcase size={17} />} tone="blue" label="LinkedIn" href={lead.linkedin} />}
+                  {lead.instagram && <LinkTile icon={<Camera size={17} />} tone="pink" label="Instagram" href={lead.instagram} />}
+                  {lead.facebook && <LinkTile icon={<MessageCircle size={17} />} tone="blue" label="Facebook" href={lead.facebook} />}
+                  {lead.youtube && <LinkTile icon={<Video size={17} />} tone="red" label="YouTube" href={lead.youtube} />}
+                  {lead.enrichmentMetadata?.otherSocials?.twitter && (
+                    <LinkTile icon={<Share2 size={17} />} tone="blue" label="X / Twitter" href={lead.enrichmentMetadata.otherSocials.twitter} />
+                  )}
+                </div>
+                {(lead.socialMediaFound || lead.socialMediaLinks) && (
+                  <div className="mt-6 grid gap-6 sm:grid-cols-2">
+                    <Field label="Social Media Found" value={lead.socialMediaFound} />
+                    <Field label="Social Media Links" value={lead.socialMediaLinks} />
+                  </div>
+                )}
+              </SectionCard>
+            )}
+
+            {/* 5. Google Business Information (only permitted / transient refresh data) */}
             {(lead.googlePlaceId || lead.googleRating || lead.googleReviewCount || lead.googleReviewsUrl || lead.googleMapsUrl || lead.liveGoogleData) && (
               <SectionCard
                 icon={<Star size={17} />}
-                title="Google Information"
-                subtitle={lead.liveGoogleData ? "Live data refreshed via Google Place ID · Powered by Google" : undefined}
+                title="Google Business Information"
+                subtitle={lead.liveGoogleData ? "Transient Google Places lookup via Place ID · Powered by Google" : "Stored Place ID & Maps reference"}
                 action={
                   lead.googlePlaceId ? (
                     <button
@@ -973,14 +1079,14 @@ function LeadDetails() {
                 }
               >
                 <div className="grid gap-6 sm:grid-cols-2 lg:grid-cols-3">
-                  <Field label="Google Rating" value={lead.liveGoogleData?.googleRating ?? lead.googleRating} />
-                  <Field label="Review Count" value={lead.liveGoogleData?.googleReviewCount ?? lead.googleReviewCount} />
-                  {lead.googlePlaceId && <Field label="Google Place ID" value={lead.googlePlaceId} />}
+                  <Field label="Google Place ID" value={lead.googlePlaceId} />
+                  <Field label="Google Rating (Transient)" value={lead.liveGoogleData?.googleRating ?? lead.googleRating} />
+                  <Field label="Review Count (Transient)" value={lead.liveGoogleData?.googleReviewCount ?? lead.googleReviewCount} />
                   {lead.liveGoogleData?.formattedAddress && !lead.address && (
-                    <Field label="Google Address (Live)" value={lead.liveGoogleData.formattedAddress} />
+                    <Field label="Google Address (Transient)" value={lead.liveGoogleData.formattedAddress} />
                   )}
                   {lead.liveGoogleData?.phone && !lead.phone && (
-                    <Field label="Google Phone (Live)" value={lead.liveGoogleData.phone} />
+                    <Field label="Google Phone (Transient)" value={lead.liveGoogleData.phone} />
                   )}
                   {lead.liveGoogleData?.businessStatus && (
                     <Field label="Business Status" value={lead.liveGoogleData.businessStatus} />
@@ -995,7 +1101,7 @@ function LeadDetails() {
                       <LinkTile
                         icon={<MapPinned size={17} />}
                         tone="indigo"
-                        label="Google Maps"
+                        label="Open in Google Maps"
                         href={lead.liveGoogleData?.googleMapsUrl || lead.googleMapsUrl}
                       />
                     )}
@@ -1004,33 +1110,85 @@ function LeadDetails() {
               </SectionCard>
             )}
 
-            {/* Social Media */}
-            {(lead.facebook || lead.instagram || lead.linkedin || lead.youtube || lead.socialMediaFound || lead.socialMediaLinks) && (
-              <SectionCard icon={<Share2 size={17} />} title="Social Media">
-                <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-                  {lead.facebook && <LinkTile icon={<MessageCircle size={17} />} tone="blue" label="Facebook" href={lead.facebook} />}
-                  {lead.instagram && <LinkTile icon={<Camera size={17} />} tone="pink" label="Instagram" href={lead.instagram} />}
-                  {lead.linkedin && <LinkTile icon={<Briefcase size={17} />} tone="blue" label="LinkedIn" href={lead.linkedin} />}
-                  {lead.youtube && <LinkTile icon={<Video size={17} />} tone="red" label="YouTube" href={lead.youtube} />}
+            {/* 6. Enrichment Status */}
+            {(lead.website || lead.enrichmentStatus || lead.enrichmentStartedAt || lead.enrichedAt || lead.enrichmentError) && (
+              <SectionCard
+                icon={<Gauge size={17} />}
+                title="Enrichment Status"
+                subtitle={
+                  ["pending", "enriching", "processing"].includes(lead.enrichmentStatus)
+                    ? "Extracting public first-party contact details in the background..."
+                    : "Website crawling, retry count, and audit metadata."
+                }
+                action={
+                  lead.website ? (
+                    <button
+                      type="button"
+                      disabled={
+                        enriching ||
+                        lead.enrichmentStatus === "enriching" ||
+                        lead.enrichmentStatus === "processing"
+                      }
+                      onClick={() => handleEnrichWebsite(lead.enrichmentStatus === "completed")}
+                      className="btn-secondary !min-h-[2rem] !px-3 !py-1 text-xs"
+                    >
+                      {enriching ||
+                      lead.enrichmentStatus === "enriching" ||
+                      lead.enrichmentStatus === "processing"
+                        ? "Enriching..."
+                        : ["failed", "partial", "no_contact_found"].includes(lead.enrichmentStatus)
+                          ? "Retry Enrichment"
+                          : lead.enrichmentStatus === "completed"
+                            ? "Re-run Enrichment"
+                            : "Run Enrichment"}
+                    </button>
+                  ) : null
+                }
+              >
+                <div className="mb-4 flex flex-wrap items-center gap-2">
+                  <span className="text-xs font-semibold uppercase tracking-wide text-slate-400">
+                    Current Status:
+                  </span>
+                  <span
+                    className={`inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-semibold capitalize ${
+                      lead.enrichmentStatus === "completed"
+                        ? "bg-emerald-100 text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-300"
+                        : lead.enrichmentStatus === "partial"
+                          ? "bg-amber-100 text-amber-700 dark:bg-amber-500/15 dark:text-amber-300"
+                          : lead.enrichmentStatus === "failed"
+                            ? "bg-red-100 text-red-700 dark:bg-red-500/15 dark:text-red-300"
+                            : ["pending", "enriching", "processing"].includes(lead.enrichmentStatus)
+                              ? "bg-blue-100 text-blue-700 dark:bg-blue-500/15 dark:text-blue-300"
+                              : "bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300"
+                    }`}
+                  >
+                    {(lead.enrichmentStatus || "not_run").replace(/_/g, " ")}
+                  </span>
+                  {lead.enrichmentError && (
+                    <span className="text-xs text-red-600 dark:text-red-400">
+                      {lead.enrichmentError}
+                    </span>
+                  )}
                 </div>
-                {(lead.socialMediaFound || lead.socialMediaLinks) && (
-                  <div className="mt-6 grid gap-6 sm:grid-cols-2">
-                    <Field label="Social Media Found" value={lead.socialMediaFound} />
-                    <Field label="Social Media Links" value={lead.socialMediaLinks} />
-                  </div>
-                )}
-              </SectionCard>
-            )}
 
-            {/* Email Information */}
-            {(lead.allEmails || lead.emailType || lead.emailSource || lead.emailCount || lead.emailCount === 0) && (
-              <SectionCard icon={<Inbox size={17} />} title="Email Information">
-                <div className="grid gap-6 sm:grid-cols-2 lg:grid-cols-3">
-                  <Field label="Email" value={lead.email} />
-                  <Field label="Email Count" value={lead.emailCount} />
-                  <Field label="Email Source" value={lead.emailSource} />
-                  <Field label="Email Type" value={lead.emailType} />
-                  <Field label="All Emails" value={lead.allEmails} />
+                <div className="grid gap-6 sm:grid-cols-2 lg:grid-cols-4">
+                  <Field
+                    label="Started Time"
+                    value={lead.enrichmentStartedAt ? new Date(lead.enrichmentStartedAt).toLocaleString("en-IN") : null}
+                  />
+                  <Field
+                    label="Completed Time"
+                    value={lead.enrichedAt ? new Date(lead.enrichedAt).toLocaleString("en-IN") : null}
+                  />
+                  <Field label="Retry Count" value={String(lead.enrichmentRetryCount ?? 0)} />
+                  <Field
+                    label="Pages Visited"
+                    value={
+                      Array.isArray(lead.enrichmentMetadata?.pagesVisited)
+                        ? String(lead.enrichmentMetadata.pagesVisited.length)
+                        : null
+                    }
+                  />
                 </div>
               </SectionCard>
             )}

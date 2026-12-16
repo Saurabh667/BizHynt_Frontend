@@ -241,6 +241,66 @@ export default function DiscoverLeads() {
     }
   };
 
+  useEffect(() => {
+    const pendingPlaces = results.filter(
+      (item) =>
+        item.isSaved &&
+        item.savedLeadId &&
+        ["pending", "enriching", "processing"].includes(item.savedLead?.enrichmentStatus)
+    );
+    if (pendingPlaces.length === 0) return undefined;
+
+    const timer = setTimeout(async () => {
+      try {
+        const refreshed = await Promise.all(
+          pendingPlaces.slice(0, 10).map((item) =>
+            leadService
+              .getLeadById(item.savedLeadId, { refreshGoogle: false })
+              .then((res) => (res?.lead ? { leadId: item.savedLeadId, lead: res.lead } : null))
+              .catch(() => null)
+          )
+        );
+        const byLeadId = new Map();
+        refreshed.forEach((entry) => {
+          if (entry?.leadId && entry?.lead) {
+            byLeadId.set(entry.leadId, entry.lead);
+          }
+        });
+        if (byLeadId.size > 0) {
+          setResults((prev) =>
+            prev.map((item) => {
+              const updated = item.savedLeadId ? byLeadId.get(item.savedLeadId) : null;
+              if (!updated) return item;
+              const liveKeep = item.savedLead?.liveGoogleData ?? null;
+              return {
+                ...item,
+                savedLead: { ...updated, liveGoogleData: updated.liveGoogleData ?? liveKeep },
+              };
+            })
+          );
+          if (selectedPlace?.savedLeadId && byLeadId.has(selectedPlace.savedLeadId)) {
+            const modalUpdated = byLeadId.get(selectedPlace.savedLeadId);
+            setSelectedPlace((prev) =>
+              prev
+                ? {
+                    ...prev,
+                    savedLead: {
+                      ...modalUpdated,
+                      liveGoogleData: modalUpdated.liveGoogleData ?? prev.savedLead?.liveGoogleData ?? null,
+                    },
+                  }
+                : prev
+            );
+          }
+        }
+      } catch {
+        // ignore transient poll failures
+      }
+    }, 2500);
+
+    return () => clearTimeout(timer);
+  }, [results, selectedPlace?.savedLeadId]);
+
   const handleSaveLead = async (place) => {
     const pid = place.placeId || place.name;
     if (place.isSaved || savingPlaceIds[pid]) return;
@@ -254,7 +314,12 @@ export default function DiscoverLeads() {
     try {
       const payload = {
         placeId: place.placeId,
-        fetchPlaceDetails: true,
+        name: place.name,
+        category: place.category,
+        city: place.city,
+        state: place.state,
+        country: place.country,
+        fetchPlaceDetails: false,
         domainTypeId: selectedDomainId !== "auto" ? Number(selectedDomainId) : undefined,
         enrichMode: "async",
       };
@@ -993,6 +1058,16 @@ export default function DiscoverLeads() {
 
                         {!isSaved ? (
                           <>
+                            <div className="flex flex-wrap items-center gap-2">
+                              {place.leadScore != null && (
+                                <span className="inline-flex items-center gap-1 rounded-full bg-slate-100 px-2.5 py-0.5 text-[11px] font-semibold text-slate-700 dark:bg-slate-800 dark:text-slate-200">
+                                  Lead Score: {place.leadScore}
+                                </span>
+                              )}
+                              <span className="inline-flex items-center gap-1 rounded-full bg-blue-50 px-2.5 py-0.5 text-[11px] font-semibold capitalize text-[#2563EB] dark:bg-blue-500/10 dark:text-blue-300">
+                                Status: {place.leadStatus || "discovered"}
+                              </span>
+                            </div>
                             <p className="flex items-center gap-2">
                               <Globe size={14} className="shrink-0 text-slate-400" />
                               <span>
@@ -1005,9 +1080,18 @@ export default function DiscoverLeads() {
                             <p className="flex items-center gap-2">
                               <Phone size={14} className="shrink-0 text-slate-400" />
                               <span>
-                                Contact Number:{" "}
+                                Phone:{" "}
                                 <strong className={place.hasPhone ? "text-emerald-600 dark:text-emerald-400" : "text-slate-500"}>
                                   {place.hasPhone ? "Available" : "Not Available"}
+                                </strong>
+                              </span>
+                            </p>
+                            <p className="flex items-center gap-2">
+                              <Mail size={14} className="shrink-0 text-slate-400" />
+                              <span>
+                                Email:{" "}
+                                <strong className={place.hasEmail ? "text-emerald-600 dark:text-emerald-400" : "text-slate-500"}>
+                                  {place.hasEmail ? "Available" : "Save & Enrich to discover"}
                                 </strong>
                               </span>
                             </p>
@@ -1176,24 +1260,19 @@ export default function DiscoverLeads() {
               <>
                 <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                   <DetailItem label="Business Name" value={selectedPlace.name} />
-                  <DetailItem label="Category" value={selectedPlace.category} />
-                  <DetailItem
-                    label="City / Location"
-                    value={
-                      selectedPlace.locationLabel ||
-                      [selectedPlace.city, selectedPlace.state, selectedPlace.country]
-                        .filter(Boolean)
-                        .join(", ") ||
-                      null
-                    }
-                  />
+                  <DetailItem label="Lead Score" value={selectedPlace.leadScore != null ? String(selectedPlace.leadScore) : "Calculated on save"} />
+                  <DetailItem label="Lead Status" value={selectedPlace.leadStatus || "Discovered (Preview)"} />
                   <DetailItem
                     label="Website Availability"
                     value={selectedPlace.hasWebsite ? "Available" : "Not Available"}
                   />
                   <DetailItem
-                    label="Contact Number Availability"
+                    label="Phone Availability"
                     value={selectedPlace.hasPhone ? "Available" : "Not Available"}
+                  />
+                  <DetailItem
+                    label="Email Availability"
+                    value={selectedPlace.hasEmail ? "Available" : "Discoverable via website enrichment after saving"}
                   />
                 </div>
 
@@ -1214,15 +1293,35 @@ export default function DiscoverLeads() {
                 <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                   <DetailItem label="Business Name" value={unlocked.name} />
                   <DetailItem label="Category" value={unlocked.primaryDomain || selectedPlace.category} />
-                  <DetailItem label="Phone Number" value={unlocked.phone || unlockedLive?.phone} />
-                  <DetailItem label="Website" value={unlocked.website} isLink />
                   <DetailItem
-                    label="Complete Address"
-                    value={unlocked.address || unlockedLive?.formattedAddress}
+                    label={unlocked.phone ? "Verified Business Phone" : "Google Phone (Live)"}
+                    value={unlocked.phone || unlockedLive?.phone}
+                    href={
+                      (unlocked.phone || unlockedLive?.phone)
+                        ? `tel:${String(unlocked.phone || unlockedLive?.phone || "").replace(/[^0-9+]/g, "")}`
+                        : null
+                    }
                   />
                   <DetailItem
-                    label="City / State / Country"
-                    value={[unlocked.city, unlocked.state, unlocked.country].filter(Boolean).join(", ") || null}
+                    label="Official Email"
+                    value={unlocked.email}
+                    href={unlocked.email ? `mailto:${unlocked.email}` : null}
+                  />
+                  <DetailItem
+                    label="WhatsApp"
+                    value={unlocked.whatsappNumber}
+                    href={
+                      unlocked.whatsappNumber
+                        ? `https://wa.me/${unlocked.whatsappNumber.replace(/\D/g, "")}`
+                        : null
+                    }
+                  />
+                  <DetailItem label="Website" value={unlocked.website} isLink />
+                  <DetailItem label="Contact Page" value={unlocked.contactPageUrl} isLink />
+                  <DetailItem label="Contact Form" value={unlocked.contactFormUrl} isLink />
+                  <DetailItem
+                    label="City / State / Country / Pincode"
+                    value={[unlocked.city, unlocked.state, unlocked.country, unlocked.pincode].filter(Boolean).join(", ") || null}
                   />
                   <DetailItem
                     label="Google Rating & Reviews"
@@ -1235,12 +1334,9 @@ export default function DiscoverLeads() {
                     }
                   />
                   <DetailItem label="Google Maps URL" value={unlocked.googleMapsUrl || unlockedLive?.googleMapsUrl} isLink />
-                  <DetailItem label="Email" value={unlocked.email} />
-                  <DetailItem label="Email Source / Count" value={unlocked.emailSource ? `${unlocked.emailSource} (${unlocked.emailCount ?? 1})` : null} />
                   <DetailItem label="Website Status" value={unlocked.websiteStatus} />
                   <DetailItem label="HTTPS / Mobile Responsive" value={[unlocked.https ? `HTTPS: ${unlocked.https}` : null, unlocked.mobileResponsive ? `Mobile: ${unlocked.mobileResponsive}` : null].filter(Boolean).join(" · ") || null} />
                   <DetailItem label="Page Speed" value={unlocked.pageSpeed} />
-                  <DetailItem label="Outdated Indicators" value={unlocked.outdatedIndicators} />
                   <DetailItem label="Lead Score" value={unlocked.leadScore != null ? String(unlocked.leadScore) : null} />
                   <DetailItem label="Social Media Links" value={unlocked.socialMediaLinks} />
                   <DetailItem label="Enrichment Status" value={unlocked.enrichmentStatus} />
@@ -1303,16 +1399,18 @@ export default function DiscoverLeads() {
   );
 }
 
-function DetailItem({ label, value, isLink = false }) {
+function DetailItem({ label, value, isLink = false, href = null }) {
+  const linkTarget = href || (isLink ? value : null);
+  const openExternal = Boolean(isLink || (href && /^https?:/i.test(href)));
   return (
     <div className="min-w-0 rounded-xl border border-slate-100 bg-slate-50/70 p-3 dark:border-slate-800 dark:bg-slate-950/60">
       <p className="text-[11px] font-semibold uppercase tracking-wide text-slate-400">{label}</p>
       {value ? (
-        isLink ? (
+        linkTarget ? (
           <a
-            href={value}
-            target="_blank"
-            rel="noopener noreferrer"
+            href={linkTarget}
+            target={openExternal ? "_blank" : undefined}
+            rel={openExternal ? "noopener noreferrer" : undefined}
             className="mt-1 block truncate text-sm font-medium text-[#2563EB] hover:underline"
           >
             {value}
