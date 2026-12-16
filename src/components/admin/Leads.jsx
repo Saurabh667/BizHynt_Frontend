@@ -509,7 +509,67 @@ function OwnLeads({ scope = "my", setScope, isAdmin, initialStatus = "all" }) {
       </div>
 
       {/* Table */}
-      <div className="data-card w-full min-w-0 max-w-full overflow-hidden">
+
+      {/* this is commented to make the tabel responsive for mobile */}
+      {/* <div className="data-card w-full min-w-0 max-w-full overflow-hidden"> */}
+      
+{/* Mobile Lead Cards */}
+<div className="sm:hidden data-card overflow-hidden">
+  <div className="divide-y divide-slate-100 dark:divide-slate-800">
+
+    {loading ? (
+      <div className="p-6 text-center text-sm text-slate-500">
+        Loading leads...
+      </div>
+    ) : leads.length === 0 ? (
+      <div className="p-6 text-center text-sm text-slate-500">
+        No leads found.
+      </div>
+    ) : (
+      leads.map((lead) => (
+        <div
+          key={lead._id}
+          onClick={() => navigate(`/admin/leads/${lead._id}`)}
+          className="flex cursor-pointer items-center justify-between gap-3 px-3 py-4"
+        >
+          {/* Business Name */}
+          <div className="flex min-w-0 flex-1 items-center gap-2">
+            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-indigo-100 font-semibold text-indigo-600 dark:bg-indigo-500/10 dark:text-indigo-400">
+              {lead.name?.charAt(0)?.toUpperCase() || "?"}
+            </div>
+
+            <p className="truncate text-sm font-semibold text-slate-900 dark:text-white">
+              {lead.name || "Unnamed Business"}
+            </p>
+          </div>
+
+          {/* Score */}
+          <div className="flex shrink-0 flex-col items-center gap-1">
+            <span className="text-[10px] text-slate-400">Score</span>
+            <span className="rounded-full bg-indigo-50 px-2.5 py-1 text-xs font-bold text-indigo-700 dark:bg-indigo-500/10 dark:text-indigo-400">
+              {lead.leadScore ?? "—"}
+            </span>
+          </div>
+
+          {/* Status */}
+          <div className="flex shrink-0 flex-col items-end gap-1">
+            <span className="text-[10px] text-slate-400">Status</span>
+            <span
+              className={`max-w-[105px] truncate rounded-full px-2.5 py-1 text-[11px] font-semibold capitalize ${
+                statusStyles[lead.status] || statusStyles.new
+              }`}
+            >
+              {(lead.status || "new").replace(/_/g, " ")}
+            </span>
+          </div>
+        </div>
+      ))
+    )}
+
+  </div>
+</div>
+
+      <div className="hidden sm:block data-card w-full min-w-0 max-w-full overflow-hidden">
 
         <div className="table-scroll w-full min-w-0 max-w-full overflow-x-auto overscroll-x-contain">
           <table className="data-table leads-table w-full min-w-[760px]">
