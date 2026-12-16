@@ -336,7 +336,7 @@ function SuperAdminCompanies() {
 
       {/* Search & Filter Toolbar */}
       <div className="data-card p-3 sm:p-4">
-        <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-12">
+        <div className=" grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-12">
           <div className="relative lg:col-span-4">
             <Search size={16} className="field-icon" />
             <input
@@ -354,6 +354,7 @@ function SuperAdminCompanies() {
             <>
               <div className="lg:col-span-2">
                 <SelectField
+                
                   value={planFilter}
                   onChange={(v) => { setPlanFilter(v); setPage(1); }}
                   options={[
