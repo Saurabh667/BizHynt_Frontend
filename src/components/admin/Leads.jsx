@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
-  Search, Plus, Pencil, Trash2, Filter, UploadCloud,
+  Search, Plus, Pencil, Trash2, UploadCloud,
   Users, Mail, Globe, Star, MapPin, ExternalLink, X, Eye, Columns3, ChevronDown,
 } from "lucide-react";
 import toast from "react-hot-toast";
@@ -15,6 +15,14 @@ import StatCard from "../common/StatCard";
 import SelectField from "../common/SelectField";
 import useAuthStore from "../../store/authStore";
 import { getLeadTimeZone } from "../../data/LeadTimeZone";
+import { useBatchEnrichmentPolling } from "../../hooks/useBatchEnrichmentPolling";
+import {
+  applyBatchEnrichmentResultToLead,
+  createPostEnrichmentHydrator,
+  extractPendingIdsFromLeads,
+  getContactPhoneInfo,
+  mergeHydratedLeadIntoLead,
+} from "../../utils/enrichmentPolling";
 
 // Values that should NOT be treated as a real website/email.
 const INVALID_VALUES = new Set([
@@ -254,6 +262,42 @@ function OwnLeads({ scope = "my", setScope, isAdmin, initialStatus = "all" }) {
       return updated;
     });
   };
+
+  const pendingEnrichmentLeadIds = useMemo(
+    () => extractPendingIdsFromLeads(leads),
+    [leads]
+  );
+
+  const enrichmentHydratorRef = useRef(null);
+  useEffect(() => {
+    const hydrator = createPostEnrichmentHydrator({
+      fetchLeadDetails: (lid) => leadService.getLeadById(lid, { refreshGoogle: false }),
+      onHydrated: (hydratedLeads) => {
+        const byId = new Map(hydratedLeads.map((item) => [Number(item.id), item]));
+        setLeads((prev) =>
+          prev.map((item) => {
+            const fresh = byId.get(Number(item.id));
+            return fresh ? mergeHydratedLeadIntoLead(item, fresh) : item;
+          })
+        );
+      },
+    });
+    enrichmentHydratorRef.current = hydrator;
+    return () => {
+      hydrator.dispose();
+    };
+  }, []);
+
+  useEffect(() => {
+    if (pendingEnrichmentLeadIds.length > 0) {
+      enrichmentHydratorRef.current?.resetLeadIds(pendingEnrichmentLeadIds);
+    }
+  }, [pendingEnrichmentLeadIds]);
+
+  useBatchEnrichmentPolling(pendingEnrichmentLeadIds, (batchResults) => {
+    setLeads((prev) => prev.map((item) => applyBatchEnrichmentResultToLead(item, batchResults)));
+    enrichmentHydratorRef.current?.hydrateFromBatchResults(batchResults);
+  });
 
   const handleFormSuccess = () => {
     setShowForm(false);
@@ -699,16 +743,33 @@ function OwnLeads({ scope = "my", setScope, isAdmin, initialStatus = "all" }) {
                       {/* Contact */}
                       {visibleColumns.includes("contact") && (
                         <td className="min-w-0 px-3 py-3 sm:px-4 sm:py-4">
-                          <div className="min-w-0 space-y-1 text-sm">
-                            {lead.phone && (
-                              <p className="truncate text-slate-600 dark:text-slate-300">{lead.phone}</p>
-                            )}
-                            {hasEmail(lead.email) ? (
-                              <p className="truncate text-xs text-slate-500 dark:text-slate-400" title={lead.email}>{lead.email}</p>
-                            ) : (
-                              <p className="text-xs text-slate-400">No email</p>
-                            )}
-                          </div>
+                          {(() => {
+                            const contactPhone = getContactPhoneInfo(lead);
+                            return (
+                              <div className="min-w-0 space-y-1 text-sm">
+                                {contactPhone.value && (
+                                  contactPhone.isWhatsAppFallback ? (
+                                    <p
+                                      className="flex items-center gap-1 truncate text-emerald-700 dark:text-emerald-400"
+                                      title={`WhatsApp: ${contactPhone.value}`}
+                                    >
+                                      <span className="inline-block shrink-0 rounded bg-emerald-50 px-1 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300">
+                                        WA
+                                      </span>
+                                      <span className="truncate">{contactPhone.value}</span>
+                                    </p>
+                                  ) : (
+                                    <p className="truncate text-slate-600 dark:text-slate-300">{contactPhone.value}</p>
+                                  )
+                                )}
+                                {hasEmail(lead.email) ? (
+                                  <p className="truncate text-xs text-slate-500 dark:text-slate-400" title={lead.email}>{lead.email}</p>
+                                ) : (
+                                  <p className="text-xs text-slate-400">No email</p>
+                                )}
+                              </div>
+                            );
+                          })()}
                         </td>
                       )}
 

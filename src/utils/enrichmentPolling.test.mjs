@@ -6,7 +6,11 @@ import {
   applyBatchEnrichmentResultToPlace,
   applyBatchEnrichmentResultsToPlaces,
   createBatchEnrichmentPoller,
+  createPostEnrichmentHydrator,
+  extractPendingIdsFromLeads,
   extractPendingLeadIds,
+  getContactPhoneInfo,
+  mergeHydratedLeadsIntoPlaces,
 } from "./enrichmentPolling.js";
 
 function createFakeTimers() {
@@ -342,4 +346,108 @@ test("8. Existing lead information is preserved on batch updates", () => {
   assert.equal(updatedLead.enrichmentStatus, "completed");
   assert.equal(updatedLead.enrichedAt, "2026-12-17T10:40:00Z");
   assert.equal(updatedLead.hasEmail, true);
+});
+
+test("9. Post-enrichment hydrator fetches full DB lead once on terminal transition and preserves liveGoogleData", async () => {
+  let places = [
+    {
+      placeId: "ChIJ_H1",
+      name: "Hydrate Dental",
+      isSaved: true,
+      savedLeadId: 801,
+      savedLead: {
+        id: 801,
+        name: "Hydrate Dental",
+        phone: "022 1000 1000",
+        website: "https://hydrate.example.org",
+        email: null,
+        whatsappNumber: null,
+        liveGoogleData: { googleRating: 4.9, googleReviewCount: 300 },
+        enrichmentStatus: "enriching",
+      },
+    },
+  ];
+
+  const fetchedIds = [];
+  const hydrator = createPostEnrichmentHydrator({
+    fetchLeadDetails: async (leadId) => {
+      fetchedIds.push(leadId);
+      return {
+        lead: {
+          id: leadId,
+          phone: "+91 98200 77777",
+          email: "care@hydrate.example.org",
+          whatsappNumber: "+91 98200 77777",
+          website: "https://hydrate.example.org",
+          enrichmentStatus: "completed",
+          leadScore: 88,
+        },
+      };
+    },
+    onHydrated: (hydratedLeads) => {
+      const byId = new Map(hydratedLeads.map((l) => [Number(l.id), l]));
+      places = mergeHydratedLeadsIntoPlaces(places, byId);
+    },
+  });
+
+  // Active status does NOT trigger hydration
+  await hydrator.hydrateFromBatchResults([{ leadId: 801, enrichmentStatus: "enriching" }]);
+  assert.deepEqual(fetchedIds, []);
+
+  // Terminal transition hydrates full details once
+  await hydrator.hydrateFromBatchResults([{ leadId: 801, enrichmentStatus: "completed" }]);
+  assert.deepEqual(fetchedIds, [801]);
+  assert.equal(places[0].savedLead.phone, "+91 98200 77777");
+  assert.equal(places[0].savedLead.email, "care@hydrate.example.org");
+  assert.equal(places[0].savedLead.whatsappNumber, "+91 98200 77777");
+  assert.equal(places[0].savedLead.leadScore, 88);
+  assert.deepEqual(places[0].savedLead.liveGoogleData, { googleRating: 4.9, googleReviewCount: 300 });
+  assert.equal(places[0].hasEmail, true);
+  assert.equal(places[0].hasPhone, true);
+
+  // Repeated terminal batch result for same lead does NOT trigger duplicate detail API calls
+  await hydrator.hydrateFromBatchResults([{ leadId: 801, enrichmentStatus: "completed" }]);
+  assert.deepEqual(fetchedIds, [801]);
+
+  // Resetting for manual re-enrichment allows hydrating the next completion once
+  hydrator.resetLeadIds([801]);
+  await hydrator.hydrateFromBatchResults([{ leadId: 801, enrichmentStatus: "partial" }]);
+  assert.deepEqual(fetchedIds, [801, 801]);
+  hydrator.dispose();
+});
+
+test("10. WhatsApp fallback displays WhatsApp number only when phone is unavailable and extracts pending lead rows", () => {
+  assert.deepEqual(
+    getContactPhoneInfo({ phone: "022 2222 3333", whatsappNumber: "+91 99999 88888" }),
+    { value: "022 2222 3333", isWhatsAppFallback: false, whatsappExtra: "+91 99999 88888" }
+  );
+  assert.deepEqual(
+    getContactPhoneInfo({ phone: "+91 99999 88888", whatsappNumber: "+91 99999 88888" }),
+    { value: "+91 99999 88888", isWhatsAppFallback: false, whatsappExtra: null }
+  );
+  assert.deepEqual(
+    getContactPhoneInfo({ phone: null, whatsappNumber: "+91 99999 88888" }),
+    { value: "+91 99999 88888", isWhatsAppFallback: true, whatsappExtra: null }
+  );
+  // DiscoverLeads card pattern with savedLead + savedLive phone absent -> falls back to WA cleanly
+  assert.deepEqual(
+    getContactPhoneInfo({
+      phone: undefined,
+      whatsappNumber: "+91 88888 77777",
+    }),
+    { value: "+91 88888 77777", isWhatsAppFallback: true, whatsappExtra: null }
+  );
+  assert.deepEqual(
+    getContactPhoneInfo({ phone: "", whatsappNumber: null }),
+    { value: "", isWhatsAppFallback: false, whatsappExtra: null }
+  );
+
+  assert.deepEqual(
+    extractPendingIdsFromLeads([
+      { id: 11, enrichmentStatus: "pending" },
+      { id: 12, enrichmentStatus: "completed" },
+      { id: 13, enrichmentStatus: "enriching" },
+    ]),
+    [11, 13]
+  );
 });

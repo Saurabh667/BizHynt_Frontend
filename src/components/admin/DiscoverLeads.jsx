@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import {
   Search,
@@ -33,8 +33,11 @@ import { useBatchEnrichmentPolling } from "../../hooks/useBatchEnrichmentPolling
 import {
   applyBatchEnrichmentResultToPlace,
   applyBatchEnrichmentResultsToPlaces,
+  createPostEnrichmentHydrator,
   extractPendingLeadIds,
+  getContactPhoneInfo,
   isEnrichmentActive,
+  mergeHydratedLeadsIntoPlaces,
 } from "../../utils/enrichmentPolling";
 
 function makeRequestId() {
@@ -253,9 +256,41 @@ export default function DiscoverLeads() {
     [results]
   );
 
+  const enrichmentHydratorRef = useRef(null);
+  useEffect(() => {
+    const hydrator = createPostEnrichmentHydrator({
+      fetchLeadDetails: (lid) => leadService.getLeadById(lid, { refreshGoogle: false }),
+      onHydrated: (hydratedLeads) => {
+        const byId = new Map(hydratedLeads.map((item) => [Number(item.id), item]));
+        setResults((prev) => mergeHydratedLeadsIntoPlaces(prev, byId));
+        setSelectedPlace((prev) => {
+          if (!prev?.savedLeadId) return prev;
+          const fresh = byId.get(Number(prev.savedLeadId));
+          if (!fresh) return prev;
+          const [updated] = mergeHydratedLeadsIntoPlaces(
+            [prev],
+            new Map([[Number(prev.savedLeadId), fresh]])
+          );
+          return updated || prev;
+        });
+      },
+    });
+    enrichmentHydratorRef.current = hydrator;
+    return () => {
+      hydrator.dispose();
+    };
+  }, []);
+
+  useEffect(() => {
+    if (pendingEnrichmentLeadIds.length > 0) {
+      enrichmentHydratorRef.current?.resetLeadIds(pendingEnrichmentLeadIds);
+    }
+  }, [pendingEnrichmentLeadIds]);
+
   useBatchEnrichmentPolling(pendingEnrichmentLeadIds, (batchResults) => {
     setResults((prev) => applyBatchEnrichmentResultsToPlaces(prev, batchResults));
     setSelectedPlace((prev) => applyBatchEnrichmentResultToPlace(prev, batchResults));
+    enrichmentHydratorRef.current?.hydrateFromBatchResults(batchResults);
   });
 
   const handleSaveLead = async (place) => {
@@ -1055,12 +1090,30 @@ export default function DiscoverLeads() {
                           </>
                         ) : savedLead ? (
                           <>
-                            {(savedLead.phone || savedLive?.phone) && (
-                              <p className="flex items-center gap-2">
-                                <Phone size={14} className="shrink-0 text-slate-400" />
-                                <span>{savedLead.phone || savedLive?.phone}</span>
-                              </p>
-                            )}
+                            {(() => {
+                              const contactPhone = getContactPhoneInfo({
+                                phone: savedLead.phone || savedLive?.phone,
+                                whatsappNumber: savedLead.whatsappNumber,
+                              });
+                              if (!contactPhone.value) return null;
+                              return contactPhone.isWhatsAppFallback ? (
+                                <p
+                                  className="flex min-w-0 items-center gap-2 text-emerald-700 dark:text-emerald-400"
+                                  title={`WhatsApp: ${contactPhone.value}`}
+                                >
+                                  <Phone size={14} className="shrink-0 text-emerald-600 dark:text-emerald-400" />
+                                  <span className="inline-block shrink-0 rounded bg-emerald-50 px-1 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300">
+                                    WA
+                                  </span>
+                                  <span className="truncate">{contactPhone.value}</span>
+                                </p>
+                              ) : (
+                                <p className="flex min-w-0 items-center gap-2">
+                                  <Phone size={14} className="shrink-0 text-slate-400" />
+                                  <span className="truncate">{contactPhone.value}</span>
+                                </p>
+                              );
+                            })()}
                             {savedLead.website && (
                               <p className="flex min-w-0 items-center gap-2">
                                 <Globe size={14} className="shrink-0 text-slate-400" />

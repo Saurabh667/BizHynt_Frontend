@@ -16,6 +16,167 @@ export function isEnrichmentActive(status) {
   return ACTIVE_ENRICHMENT_STATUSES.has(status);
 }
 
+export function isEnrichmentTerminal(status) {
+  return TERMINAL_ENRICHMENT_STATUSES.has(status);
+}
+
+export function extractTerminalLeadIds(batchResults = []) {
+  if (!Array.isArray(batchResults) || batchResults.length === 0) return [];
+  const seen = new Set();
+  const ids = [];
+  for (const entry of batchResults) {
+    const lid = Number(entry?.leadId);
+    if (!Number.isInteger(lid) || lid <= 0 || seen.has(lid)) continue;
+    if (isEnrichmentTerminal(entry?.enrichmentStatus)) {
+      seen.add(lid);
+      ids.push(lid);
+    }
+  }
+  return ids;
+}
+
+export function mergeHydratedLeadIntoLead(prevLead, freshLead) {
+  if (!freshLead) return prevLead;
+  if (!prevLead) return freshLead;
+  return {
+    ...prevLead,
+    ...freshLead,
+    liveGoogleData: freshLead.liveGoogleData ?? prevLead.liveGoogleData ?? null,
+  };
+}
+
+export function mergeHydratedLeadsIntoPlaces(prevResults, leadsById) {
+  if (!Array.isArray(prevResults) || !(leadsById instanceof Map) || leadsById.size === 0) {
+    return prevResults;
+  }
+  let changed = false;
+  const next = prevResults.map((item) => {
+    const lid = item?.savedLeadId != null ? Number(item.savedLeadId) : null;
+    const freshLead = lid != null ? leadsById.get(lid) : null;
+    if (!freshLead) return item;
+    changed = true;
+    const mergedLead = mergeHydratedLeadIntoLead(item.savedLead, freshLead);
+    const hasEmail = Boolean(mergedLead?.email);
+    const hasPhone = Boolean(mergedLead?.phone || mergedLead?.whatsappNumber);
+    const hasWebsite = Boolean(mergedLead?.website);
+    return {
+      ...item,
+      hasEmail,
+      hasPhone,
+      hasWebsite,
+      emailAvailable: hasEmail ? "Yes" : "No",
+      phoneAvailable: hasPhone ? "Yes" : "No",
+      websiteAvailable: hasWebsite ? "Yes" : "No",
+      savedLead: mergedLead,
+    };
+  });
+  return changed ? next : prevResults;
+}
+
+export function extractPendingIdsFromLeads(leads = [], maxIds = 50) {
+  if (!Array.isArray(leads) || leads.length === 0) return [];
+  const seen = new Set();
+  const ids = [];
+  for (const lead of leads) {
+    if (!isEnrichmentActive(lead?.enrichmentStatus)) continue;
+    const numId = Number(lead?.id);
+    if (!Number.isInteger(numId) || numId <= 0 || seen.has(numId)) continue;
+    seen.add(numId);
+    ids.push(numId);
+    if (ids.length >= maxIds) break;
+  }
+  return ids;
+}
+
+export function getContactPhoneInfo(lead) {
+  const phone = String(lead?.phone || "").trim();
+  const whatsapp = String(lead?.whatsappNumber || "").trim();
+  if (phone) {
+    return {
+      value: phone,
+      isWhatsAppFallback: false,
+      whatsappExtra: whatsapp && whatsapp !== phone ? whatsapp : null,
+    };
+  }
+  if (whatsapp) {
+    return {
+      value: whatsapp,
+      isWhatsAppFallback: true,
+      whatsappExtra: null,
+    };
+  }
+  return {
+    value: "",
+    isWhatsAppFallback: false,
+    whatsappExtra: null,
+  };
+}
+
+export function createPostEnrichmentHydrator({ fetchLeadDetails, onHydrated }) {
+  const hydratedIds = new Set();
+  const inFlightIds = new Set();
+  let disposed = false;
+
+  return {
+    resetLeadIds(ids = []) {
+      if (!Array.isArray(ids)) return;
+      for (const rawId of ids) {
+        const lid = Number(rawId);
+        if (Number.isInteger(lid) && lid > 0) {
+          hydratedIds.delete(lid);
+        }
+      }
+    },
+    async hydrateFromBatchResults(batchResults = []) {
+      if (disposed || typeof fetchLeadDetails !== "function") return [];
+      const terminalIds = extractTerminalLeadIds(batchResults);
+      const targets = terminalIds.filter(
+        (lid) => !hydratedIds.has(lid) && !inFlightIds.has(lid)
+      );
+      if (targets.length === 0) return [];
+
+      targets.forEach((lid) => inFlightIds.add(lid));
+      const hydratedLeads = [];
+      try {
+        await Promise.allSettled(
+          targets.map(async (lid) => {
+            try {
+              const res = await fetchLeadDetails(lid);
+              const freshLead = res?.lead || res;
+              if (!disposed && freshLead?.id != null) {
+                hydratedIds.add(lid);
+                hydratedLeads.push(freshLead);
+              }
+            } catch {
+              // Avoid infinite retries after terminal enrichment status
+              hydratedIds.add(lid);
+            } finally {
+              inFlightIds.delete(lid);
+            }
+          })
+        );
+        if (!disposed && hydratedLeads.length > 0 && typeof onHydrated === "function") {
+          onHydrated(hydratedLeads);
+        }
+        return hydratedLeads;
+      } finally {
+        targets.forEach((lid) => inFlightIds.delete(lid));
+      }
+    },
+    dispose() {
+      disposed = true;
+      inFlightIds.clear();
+    },
+    getState() {
+      return {
+        disposed,
+        hydratedCount: hydratedIds.size,
+        inFlightCount: inFlightIds.size,
+      };
+    },
+  };
+}
+
 export function extractPendingLeadIds(results = [], maxIds = 50) {
   if (!Array.isArray(results) || results.length === 0) return [];
   const seen = new Set();
