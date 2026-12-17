@@ -44,6 +44,7 @@ export default function SubscriptionPage() {
   const [processingPkgId, setProcessingPkgId] = useState(null);
   const [verifyingReturnOrder, setVerifyingReturnOrder] = useState(false);
   const [lastPurchaseNotice, setLastPurchaseNotice] = useState(null);
+  const [expiredOrderNotice, setExpiredOrderNotice] = useState(null);
   const [searchParams, setSearchParams] = useSearchParams();
   const verifiedReturnOrdersRef = useRef(new Set());
 
@@ -133,7 +134,21 @@ export default function SubscriptionPage() {
         await loadData(false);
       })
       .catch((verifyErr) => {
-        const msg = verifyErr.response?.data?.message || "Payment verification did not succeed. No credits were added.";
+        const errData = verifyErr.response?.data || {};
+        const msg = errData.message || "Payment verification did not succeed. No credits were added.";
+        const isExpired =
+          Boolean(errData.expired) ||
+          errData.payment?.gatewayStatus === "EXPIRED" ||
+          /expired/i.test(msg);
+        if (isExpired) {
+          setExpiredOrderNotice({
+            planId: errData.payment?.planId || null,
+            packageName:
+              errData.payment?.packageName || errData.payment?.planName || "Credit Package",
+            orderId: errData.payment?.gatewayOrderId || returnOrderId,
+            message: msg,
+          });
+        }
         toast.error(msg);
         loadData(false);
       })
@@ -290,12 +305,13 @@ export default function SubscriptionPage() {
       mode: order.cashfreeMode === "production" ? "production" : "sandbox",
     });
 
-    const result = await cashfree.checkout({
-      paymentSessionId: order.paymentSessionId,
-      redirectTarget: "_modal",
-    });
-
+    let result = null;
     try {
+      result = await cashfree.checkout({
+        paymentSessionId: order.paymentSessionId,
+        redirectTarget: "_modal",
+      });
+
       const verifyRes = await creditService.verifyPayment({
         gateway: "cashfree",
         orderId: order.orderId,
@@ -321,10 +337,26 @@ export default function SubscriptionPage() {
         await loadData(false);
       }
     } catch (verifyErr) {
+      const errData = verifyErr.response?.data || {};
       const statusMsg =
-        verifyErr.response?.data?.message ||
+        errData.message ||
         result?.error?.message ||
+        verifyErr.message ||
         "Payment was not completed. No credits were added.";
+      const isExpired =
+        Boolean(errData.expired) ||
+        errData.payment?.gatewayStatus === "EXPIRED" ||
+        /expired/i.test(statusMsg);
+      if (isExpired) {
+        setExpiredOrderNotice({
+          planId: pkg.id,
+          packageName: pkg.name,
+          orderId: order.orderId,
+          message:
+            errData.message ||
+            "This payment session expired after 60 minutes. Create a fresh order to complete checkout.",
+        });
+      }
       toast.error(statusMsg);
       await loadData(false);
     } finally {
@@ -334,6 +366,7 @@ export default function SubscriptionPage() {
 
   const handlePurchase = async (pkg) => {
     if (processingPkgId) return;
+    setExpiredOrderNotice(null);
     setProcessingPkgId(pkg.id);
     const applied = appliedCoupons[pkg.id];
     const couponCode = applied?.pricing?.couponCode || undefined;
@@ -421,6 +454,43 @@ export default function SubscriptionPage() {
           >
             Dismiss
           </button>
+        </div>
+      )}
+
+      {/* Expired Order Recovery Banner */}
+      {expiredOrderNotice && (
+        <div className="flex flex-col justify-between gap-3 rounded-2xl border border-amber-200 bg-amber-50 p-4 text-xs text-amber-950 dark:border-amber-900/50 dark:bg-amber-950/30 dark:text-amber-200 sm:flex-row sm:items-center">
+          <div className="flex items-start gap-2.5">
+            <AlertCircle size={18} className="mt-0.5 shrink-0 text-amber-600" />
+            <div>
+              <p className="font-bold">
+                Checkout session expired ({expiredOrderNotice.packageName})
+              </p>
+              <p className="mt-0.5">{expiredOrderNotice.message}</p>
+            </div>
+          </div>
+          <div className="flex items-center gap-2 self-end sm:self-center">
+            {packages.some((p) => p.id === expiredOrderNotice.planId) && (
+              <button
+                type="button"
+                disabled={Boolean(processingPkgId)}
+                onClick={() => {
+                  const targetPkg = packages.find((p) => p.id === expiredOrderNotice.planId);
+                  if (targetPkg) handlePurchase(targetPkg);
+                }}
+                className="btn-primary !min-h-[32px] !bg-[#2563EB] !px-3 text-xs hover:!bg-[#1d4ed8]"
+              >
+                Create Fresh Order
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => setExpiredOrderNotice(null)}
+              className="btn-secondary !min-h-[32px] !px-2.5 text-xs"
+            >
+              Dismiss
+            </button>
+          </div>
         </div>
       )}
 
@@ -674,7 +744,7 @@ export default function SubscriptionPage() {
       <div className="flex items-start gap-2.5 rounded-xl border border-blue-100 bg-blue-50/60 px-4 py-3 text-xs text-slate-700 dark:border-blue-900/40 dark:bg-blue-950/20 dark:text-slate-300">
         <ShieldCheck size={16} className="mt-0.5 shrink-0 text-[#2563EB]" />
         <span>
-          One-time payment in INR via {activeGatewayLabel}. Credits are added only after verified backend payment confirmation and never expire.
+          One-time payment in INR via {activeGatewayLabel}. Checkout sessions expire after 60 minutes; credits are added only after verified backend payment confirmation and never expire.
         </span>
       </div>
 
@@ -710,7 +780,7 @@ export default function SubscriptionPage() {
                             : "bg-slate-100 text-slate-600"
                       }`}
                     >
-                      {p.status}
+                      {p.gatewayStatus === "EXPIRED" ? "expired" : p.status}
                     </span>
                   </div>
                   <p className="text-slate-600 dark:text-slate-300">
@@ -785,7 +855,7 @@ export default function SubscriptionPage() {
                             }`}
                           >
                             {p.status === "failed" && <AlertCircle size={11} />}
-                            {p.status}
+                            {p.gatewayStatus === "EXPIRED" ? "expired" : p.status}
                           </span>
                         </td>
                       </tr>
