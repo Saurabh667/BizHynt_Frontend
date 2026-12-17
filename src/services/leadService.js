@@ -231,6 +231,13 @@ const enrichLead = async (id, options = {}) => {
   return response.data;
 };
 
+const getBatchEnrichmentStatus = async (leadIds) => {
+  const response = await api.post("/leads/enrichment-status/batch/", {
+    lead_ids: leadIds,
+  });
+  return response.data;
+};
+
 const leadService = {
   getLeads,
   getEligibleAssignees,
@@ -262,6 +269,7 @@ const leadService = {
   bulkSaveDiscoveredLeads,
   getWeeklyUsage,
   enrichLead,
+  getBatchEnrichmentStatus,
 };
 
 

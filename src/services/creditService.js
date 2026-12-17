@@ -25,6 +25,11 @@ const cancelSubscription = async () => {
   return response.data;
 };
 
+const getGatewayConfig = async () => {
+  const response = await api.get("/payments/gateway-config");
+  return response.data;
+};
+
 const createPaymentOrder = async (payload) => {
   const response = await api.post("/payments/create-order", payload);
   return response.data;
@@ -60,6 +65,32 @@ const getMyCouponRedemptions = async (params = {}) => {
   return response.data;
 };
 
+let cashfreeScriptPromise = null;
+
+const loadCashfreeCheckoutScript = () => {
+  if (typeof window === "undefined") {
+    return Promise.resolve(false);
+  }
+  if (window.Cashfree) {
+    return Promise.resolve(true);
+  }
+  if (cashfreeScriptPromise) {
+    return cashfreeScriptPromise;
+  }
+  cashfreeScriptPromise = new Promise((resolve) => {
+    const script = document.createElement("script");
+    script.src = "https://sdk.cashfree.com/js/v3/cashfree.js";
+    script.async = true;
+    script.onload = () => resolve(Boolean(window.Cashfree));
+    script.onerror = () => {
+      cashfreeScriptPromise = null;
+      resolve(false);
+    };
+    document.body.appendChild(script);
+  });
+  return cashfreeScriptPromise;
+};
+
 let razorpayScriptPromise = null;
 
 const loadRazorpayCheckoutScript = () => {
@@ -92,6 +123,7 @@ const creditService = {
   getPlans,
   getCurrentSubscription,
   cancelSubscription,
+  getGatewayConfig,
   createPaymentOrder,
   verifyPayment,
   reportPaymentFailure,
@@ -99,6 +131,7 @@ const creditService = {
   validateCoupon,
   removeCoupon,
   getMyCouponRedemptions,
+  loadCashfreeCheckoutScript,
   loadRazorpayCheckoutScript,
 };
 

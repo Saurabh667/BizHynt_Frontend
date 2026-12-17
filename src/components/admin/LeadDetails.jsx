@@ -10,13 +10,18 @@ import {
   Images, Quote, RefreshCw,
 } from "lucide-react";
 import { Link, useNavigate, useParams } from "react-router-dom";
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import leadService from "../../services/leadService";
 import { convertLead } from "../../services/crmService";
 import toast from "react-hot-toast";
 import useAuthStore from "../../store/authStore";
 import ConfirmDialog from "../common/ConfirmDialog";
 import SelectField from "../common/SelectField";
+import { useBatchEnrichmentPolling } from "../../hooks/useBatchEnrichmentPolling";
+import {
+  applyBatchEnrichmentResultToLead,
+  isEnrichmentActive,
+} from "../../utils/enrichmentPolling";
 
 const STATUSES = [
   "new", "contacted", "replied", "interested", "meeting_scheduled",
@@ -318,22 +323,15 @@ function LeadDetails() {
   const loadEligible = async () => { try { const r = await leadService.getEligibleAssignees(id); setEligibleUsers(r.users || []) } catch { setEligibleUsers([]) } };
   useEffect(() => { if (lead?.id) loadEligible() }, [lead?.id, lead?.domainTypeId, lead?.assignedToId]);
 
-  useEffect(() => {
-    if (!lead?.id) return undefined;
-    if (
-      lead.enrichmentStatus !== "pending" &&
-      lead.enrichmentStatus !== "enriching" &&
-      lead.enrichmentStatus !== "processing"
-    ) {
-      return undefined;
-    }
-    const timer = setTimeout(() => {
-      leadService.getLeadById(id, { refreshGoogle: false }).then((res) => {
-        if (res?.lead) mergeLeadUpdate(res.lead);
-      }).catch(() => {});
-    }, 2500);
-    return () => clearTimeout(timer);
-  }, [id, lead?.id, lead?.enrichmentStatus]);
+  const pendingEnrichmentIds = useMemo(() => {
+    if (!lead?.id || !isEnrichmentActive(lead?.enrichmentStatus)) return [];
+    const numId = Number(lead.id);
+    return Number.isInteger(numId) && numId > 0 ? [numId] : [];
+  }, [lead?.id, lead?.enrichmentStatus]);
+
+  useBatchEnrichmentPolling(pendingEnrichmentIds, (batchResults) => {
+    setLead((prev) => applyBatchEnrichmentResultToLead(prev, batchResults));
+  });
 
   const handleEnrichWebsite = async (force = false) => {
     if (

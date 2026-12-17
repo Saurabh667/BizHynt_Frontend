@@ -51,6 +51,12 @@ export default function CreditManagement() {
     lowSaveCreditThreshold: "5",
   });
   const [savingConfig, setSavingConfig] = useState(false);
+  const [gatewayConfig, setGatewayConfig] = useState({
+    activeGateway: "cashfree",
+    cashfree: { enabled: true, active: true, configured: false, mode: "sandbox" },
+    razorpay: { enabled: false, active: false, configured: false, temporarilyDisabled: true },
+  });
+  const [savingGateway, setSavingGateway] = useState(false);
 
   const [plans, setPlans] = useState([]);
   const [planDrafts, setPlanDrafts] = useState({});
@@ -127,6 +133,9 @@ export default function CreditManagement() {
         lowSearchCreditThreshold: String(res.config.lowSearchCreditThreshold ?? 2),
         lowSaveCreditThreshold: String(res.config.lowSaveCreditThreshold ?? 5),
       });
+    }
+    if (res.gatewayConfig) {
+      setGatewayConfig(res.gatewayConfig);
     }
     const loadedPlans = res.plans || [];
     setPlans(loadedPlans);
@@ -461,9 +470,26 @@ export default function CreditManagement() {
     }
   };
 
+  const handleUpdateGateway = async (payload) => {
+    if (savingGateway) return;
+    setSavingGateway(true);
+    try {
+      const res = await adminService.updatePaymentGatewayConfig(payload);
+      if (res.gateway) {
+        setGatewayConfig(res.gateway);
+      }
+      toast.success(res.message || "Payment gateway configuration updated.");
+    } catch (err) {
+      toast.error(err.response?.data?.message || "Failed to update payment gateway setting.");
+    } finally {
+      setSavingGateway(false);
+    }
+  };
+
   const handleRefundPayment = async (payment) => {
     if (refundingId) return;
-    if (!window.confirm(`Reverse credits and mark order ${payment.razorpayOrderId} as refunded?`)) {
+    const orderRef = payment.gatewayOrderId || payment.razorpayOrderId;
+    if (!window.confirm(`Reverse credits and mark order ${orderRef} as refunded?`)) {
       return;
     }
     try {
@@ -492,7 +518,7 @@ export default function CreditManagement() {
           <div className="eyebrow">Super Admin Controls</div>
           <h1 className="page-title">Credit Packages, Wallets & Payments</h1>
           <p className="page-description">
-            Configure one-time credit packages, manage Free starter credits, adjust user wallets with full audit logs, and monitor Razorpay purchases.
+            Configure one-time credit packages, manage Free starter credits, switch active payment gateways, adjust user wallets with audit logs, and monitor purchases.
           </p>
         </div>
       </div>
@@ -825,6 +851,130 @@ export default function CreditManagement() {
             </div>
           </form>
 
+          {/* Central Payment Gateway Control */}
+          <div className="data-card p-5 space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <h2 className="text-sm font-bold text-[#0B1528] dark:text-white">
+                  Payment Gateway Configuration
+                </h2>
+                <p className="text-xs text-slate-500">
+                  Cashfree is the primary active gateway. Razorpay integration and historical records stay intact when temporarily disabled.
+                </p>
+              </div>
+              <span className="inline-flex items-center gap-1.5 rounded-full bg-blue-50 px-3 py-1 text-xs font-bold capitalize text-[#2563EB] dark:bg-blue-500/15 dark:text-blue-300">
+                Active: {gatewayConfig.activeGateway || "cashfree"}
+              </span>
+            </div>
+
+            <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+              <div className="rounded-xl border border-slate-200 p-4 dark:border-slate-800">
+                <div className="flex items-center justify-between gap-2">
+                  <div>
+                    <h3 className="text-sm font-bold text-[#0B1528] dark:text-white">Cashfree PG</h3>
+                    <p className="text-[11px] text-slate-500">
+                      Mode: <span className="font-semibold uppercase">{gatewayConfig.cashfree?.mode || "sandbox"}</span> ·{" "}
+                      {gatewayConfig.cashfree?.configured ? "Credentials detected" : "Credentials missing in env"}
+                    </p>
+                  </div>
+                  <span
+                    className={`rounded-full px-2.5 py-0.5 text-[11px] font-semibold ${
+                      gatewayConfig.cashfree?.active
+                        ? "bg-emerald-50 text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-300"
+                        : "bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300"
+                    }`}
+                  >
+                    {gatewayConfig.cashfree?.active ? "Primary Active" : gatewayConfig.cashfree?.enabled ? "Enabled" : "Disabled"}
+                  </span>
+                </div>
+                <div className="mt-3 flex flex-wrap gap-2">
+                  {gatewayConfig.activeGateway !== "cashfree" && (
+                    <button
+                      type="button"
+                      disabled={savingGateway}
+                      onClick={() =>
+                        handleUpdateGateway({
+                          activeGateway: "cashfree",
+                          cashfreeEnabled: true,
+                        })
+                      }
+                      className="btn-primary !min-h-[2rem] !bg-[#2563EB] !px-3 !py-1 text-xs hover:!bg-[#1d4ed8]"
+                    >
+                      Set Cashfree Active
+                    </button>
+                  )}
+                </div>
+              </div>
+
+              <div className="rounded-xl border border-slate-200 p-4 dark:border-slate-800">
+                <div className="flex items-center justify-between gap-2">
+                  <div>
+                    <h3 className="text-sm font-bold text-[#0B1528] dark:text-white">Razorpay</h3>
+                    <p className="text-[11px] text-slate-500">
+                      {gatewayConfig.razorpay?.configured ? "Credentials detected" : "Credentials not set"} · Historical orders & webhooks preserved
+                    </p>
+                  </div>
+                  <span
+                    className={`rounded-full px-2.5 py-0.5 text-[11px] font-semibold ${
+                      gatewayConfig.razorpay?.enabled
+                        ? gatewayConfig.razorpay?.active
+                          ? "bg-emerald-50 text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-300"
+                          : "bg-blue-50 text-blue-700 dark:bg-blue-500/15 dark:text-blue-300"
+                        : "bg-amber-50 text-amber-700 dark:bg-amber-500/15 dark:text-amber-300"
+                    }`}
+                  >
+                    {gatewayConfig.razorpay?.active
+                      ? "Primary Active"
+                      : gatewayConfig.razorpay?.enabled
+                        ? "Standby Enabled"
+                        : "Temporarily Disabled"}
+                  </span>
+                </div>
+                <div className="mt-3 flex flex-wrap gap-2">
+                  {gatewayConfig.razorpay?.enabled ? (
+                    <>
+                      {gatewayConfig.activeGateway !== "razorpay" && (
+                        <button
+                          type="button"
+                          disabled={savingGateway}
+                          onClick={() => handleUpdateGateway({ activeGateway: "razorpay", razorpayEnabled: true })}
+                          className="btn-secondary !min-h-[2rem] !px-3 !py-1 text-xs"
+                        >
+                          Switch Primary to Razorpay
+                        </button>
+                      )}
+                      {gatewayConfig.cashfree?.enabled && (
+                        <button
+                          type="button"
+                          disabled={savingGateway}
+                          onClick={() =>
+                            handleUpdateGateway({
+                              activeGateway: "cashfree",
+                              cashfreeEnabled: true,
+                              razorpayEnabled: false,
+                            })
+                          }
+                          className="btn-secondary !min-h-[2rem] !px-3 !py-1 text-xs text-amber-700"
+                        >
+                          Disable Razorpay Checkout
+                        </button>
+                      )}
+                    </>
+                  ) : (
+                    <button
+                      type="button"
+                      disabled={savingGateway}
+                      onClick={() => handleUpdateGateway({ razorpayEnabled: true })}
+                      className="btn-secondary !min-h-[2rem] !px-3 !py-1 text-xs"
+                    >
+                      Re-enable Razorpay
+                    </button>
+                  )}
+                </div>
+              </div>
+            </div>
+          </div>
+
           {/* One-Time Credit Packages Toolbar */}
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div>
@@ -1104,7 +1254,7 @@ export default function CreditManagement() {
           <div className="data-card">
             <div className="border-b border-slate-100 px-5 py-3.5 dark:border-slate-800">
               <h2 className="text-sm font-bold text-[#0B1528] dark:text-white">
-                Razorpay Payment Records
+                Payment Gateway Records
               </h2>
             </div>
             <div className="table-scroll">
@@ -1113,6 +1263,7 @@ export default function CreditManagement() {
                   <tr>
                     <th>Date</th>
                     <th>User</th>
+                    <th>Gateway</th>
                     <th>Package & Credits</th>
                     <th>Order ID</th>
                     <th>Payment ID</th>
@@ -1124,7 +1275,7 @@ export default function CreditManagement() {
                 <tbody>
                   {(paymentsData.payments || []).length === 0 ? (
                     <tr>
-                      <td colSpan="8" className="px-6 py-8 text-center text-xs text-slate-400">
+                      <td colSpan="9" className="px-6 py-8 text-center text-xs text-slate-400">
                         No payment orders recorded yet.
                       </td>
                     </tr>
@@ -1138,15 +1289,20 @@ export default function CreditManagement() {
                           <p className="font-semibold">{p.user?.name || "User"}</p>
                           <p className="text-[11px] text-slate-400">{p.user?.email}</p>
                         </td>
+                        <td>
+                          <span className="inline-flex rounded bg-slate-100 px-2 py-0.5 text-[11px] font-semibold uppercase text-slate-700 dark:bg-slate-800 dark:text-slate-300">
+                            {p.gateway || (p.razorpayOrderId ? "razorpay" : "cashfree")}
+                          </span>
+                        </td>
                         <td className="text-xs">
                           <div className="font-semibold">{p.packageName || p.planName}</div>
                           <div className="text-[11px] text-slate-400">
                             +{p.purchasedSearchCredits ?? 0} Search · +{p.purchasedSaveCredits ?? 0} Save
                           </div>
                         </td>
-                        <td className="font-mono text-xs">{p.razorpayOrderId}</td>
+                        <td className="font-mono text-xs">{p.gatewayOrderId || p.razorpayOrderId}</td>
                         <td className="font-mono text-xs text-slate-500">
-                          {p.razorpayPaymentId || "—"}
+                          {p.gatewayPaymentId || p.razorpayPaymentId || "—"}
                         </td>
                         <td className="text-right font-bold">
                           ₹{Number(p.amountInr || 0).toFixed(2)}
@@ -1449,7 +1605,9 @@ export default function CreditManagement() {
                       key={p.id}
                       className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-slate-100 px-3 py-2 text-xs dark:border-slate-800"
                     >
-                      <span className="font-mono">{p.razorpayOrderId}</span>
+                      <span className="font-mono">
+                        {(p.gateway || (p.razorpayOrderId ? "razorpay" : "cashfree")).toUpperCase()} · {p.gatewayOrderId || p.razorpayOrderId}
+                      </span>
                       <span>
                         ₹{Number(p.amountInr || 0).toFixed(2)} ·{" "}
                         <strong className="capitalize">{p.status}</strong>
@@ -1471,7 +1629,7 @@ export default function CreditManagement() {
         isOpen={createPkgModal.open}
         onClose={() => !createPkgModal.saving && setCreatePkgModal((p) => ({ ...p, open: false }))}
         title="Create One-Time Credit Package"
-        description="Configure a new pay-as-you-go bundle for Razorpay checkout."
+        description="Configure a new pay-as-you-go bundle for online checkout."
         size="md"
       >
         <form onSubmit={handleCreatePackage} className="space-y-3.5 text-sm">

@@ -686,7 +686,7 @@ export default function CouponManagementPanel({ plans = [] }) {
             ? `Redemptions — ${redemptionsModal.coupon.code}`
             : "Coupon Redemption History"
         }
-        description="Verified redemptions recorded atomically with Razorpay payments."
+        description="Verified redemptions recorded atomically with gateway payments."
         size="lg"
       >
         {redemptionsModal.loading ? (
@@ -723,7 +723,7 @@ export default function CouponManagementPanel({ plans = [] }) {
                       <p className="text-[11px] text-slate-400">{r.user?.email}</p>
                     </td>
                     <td className="font-mono text-xs font-bold">{r.couponCode}</td>
-                    <td className="font-mono text-xs text-slate-500">{r.razorpayOrderId || "—"}</td>
+                    <td className="font-mono text-xs text-slate-500">{r.gatewayOrderId || r.razorpayOrderId || "—"}</td>
                     <td className="text-right text-xs font-semibold text-emerald-600">
                       -₹{Number(r.discountAmountInr || 0).toFixed(2)}
                     </td>

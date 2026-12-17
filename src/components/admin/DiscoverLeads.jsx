@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import {
   Search,
@@ -29,6 +29,13 @@ import { getDomains } from "../../services/crmService";
 import useAuthStore from "../../store/authStore";
 import Modal from "../common/Modal";
 import SelectField from "../common/SelectField";
+import { useBatchEnrichmentPolling } from "../../hooks/useBatchEnrichmentPolling";
+import {
+  applyBatchEnrichmentResultToPlace,
+  applyBatchEnrichmentResultsToPlaces,
+  extractPendingLeadIds,
+  isEnrichmentActive,
+} from "../../utils/enrichmentPolling";
 
 function makeRequestId() {
   if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") {
@@ -241,65 +248,15 @@ export default function DiscoverLeads() {
     }
   };
 
-  useEffect(() => {
-    const pendingPlaces = results.filter(
-      (item) =>
-        item.isSaved &&
-        item.savedLeadId &&
-        ["pending", "enriching", "processing"].includes(item.savedLead?.enrichmentStatus)
-    );
-    if (pendingPlaces.length === 0) return undefined;
+  const pendingEnrichmentLeadIds = useMemo(
+    () => extractPendingLeadIds(results),
+    [results]
+  );
 
-    const timer = setTimeout(async () => {
-      try {
-        const refreshed = await Promise.all(
-          pendingPlaces.slice(0, 10).map((item) =>
-            leadService
-              .getLeadById(item.savedLeadId, { refreshGoogle: false })
-              .then((res) => (res?.lead ? { leadId: item.savedLeadId, lead: res.lead } : null))
-              .catch(() => null)
-          )
-        );
-        const byLeadId = new Map();
-        refreshed.forEach((entry) => {
-          if (entry?.leadId && entry?.lead) {
-            byLeadId.set(entry.leadId, entry.lead);
-          }
-        });
-        if (byLeadId.size > 0) {
-          setResults((prev) =>
-            prev.map((item) => {
-              const updated = item.savedLeadId ? byLeadId.get(item.savedLeadId) : null;
-              if (!updated) return item;
-              const liveKeep = item.savedLead?.liveGoogleData ?? null;
-              return {
-                ...item,
-                savedLead: { ...updated, liveGoogleData: updated.liveGoogleData ?? liveKeep },
-              };
-            })
-          );
-          if (selectedPlace?.savedLeadId && byLeadId.has(selectedPlace.savedLeadId)) {
-            const modalUpdated = byLeadId.get(selectedPlace.savedLeadId);
-            setSelectedPlace((prev) =>
-              prev
-                ? {
-                    ...prev,
-                    savedLead: {
-                      ...modalUpdated,
-                      liveGoogleData: modalUpdated.liveGoogleData ?? prev.savedLead?.liveGoogleData ?? null,
-                    },
-                  }
-                : prev
-            );
-          }
-        }
-      } catch {
-        // ignore transient poll failures
-      }
-    }, 2500);
-
-    return () => clearTimeout(timer);
-  }, [results, selectedPlace?.savedLeadId]);
+  useBatchEnrichmentPolling(pendingEnrichmentLeadIds, (batchResults) => {
+    setResults((prev) => applyBatchEnrichmentResultsToPlaces(prev, batchResults));
+    setSelectedPlace((prev) => applyBatchEnrichmentResultToPlace(prev, batchResults));
+  });
 
   const handleSaveLead = async (place) => {
     const pid = place.placeId || place.name;
@@ -1130,10 +1087,32 @@ export default function DiscoverLeads() {
                                 </a>
                               </p>
                             )}
-                            {savedLead.email && (
+                            {savedLead.email ? (
                               <p className="flex items-center gap-2">
                                 <Mail size={14} className="shrink-0 text-slate-400" />
                                 <span className="truncate">{savedLead.email}</span>
+                              </p>
+                            ) : (savedLead.hasEmail || place.hasEmail) ? (
+                              <p className="flex items-center gap-2 text-emerald-700 dark:text-emerald-300">
+                                <Mail size={14} className="shrink-0" />
+                                <span>Email available (open details to view)</span>
+                              </p>
+                            ) : null}
+                            {savedLead.enrichmentStatus && (
+                              <p className="flex items-center gap-2 text-[11px] text-slate-500 dark:text-slate-400">
+                                {isEnrichmentActive(savedLead.enrichmentStatus) ? (
+                                  <>
+                                    <Loader2 size={12} className="shrink-0 animate-spin text-[#2563EB]" />
+                                    <span>Enriching website...</span>
+                                  </>
+                                ) : (
+                                  <span>
+                                    Enrichment:{" "}
+                                    <strong className="capitalize text-slate-700 dark:text-slate-200">
+                                      {savedLead.enrichmentStatus.replace(/_/g, " ")}
+                                    </strong>
+                                  </span>
+                                )}
                               </p>
                             )}
                             {savedLive?.googleRating != null && (
@@ -1295,7 +1274,13 @@ export default function DiscoverLeads() {
                   <DetailItem label="Category" value={unlocked.primaryDomain || selectedPlace.category} />
                   <DetailItem
                     label={unlocked.phone ? "Verified Business Phone" : "Google Phone (Live)"}
-                    value={unlocked.phone || unlockedLive?.phone}
+                    value={
+                      unlocked.phone ||
+                      unlockedLive?.phone ||
+                      ((unlocked.hasPhone || selectedPlace.hasPhone)
+                        ? "Available (open in My Leads)"
+                        : null)
+                    }
                     href={
                       (unlocked.phone || unlockedLive?.phone)
                         ? `tel:${String(unlocked.phone || unlockedLive?.phone || "").replace(/[^0-9+]/g, "")}`
@@ -1304,7 +1289,12 @@ export default function DiscoverLeads() {
                   />
                   <DetailItem
                     label="Official Email"
-                    value={unlocked.email}
+                    value={
+                      unlocked.email ||
+                      ((unlocked.hasEmail || selectedPlace.hasEmail)
+                        ? "Available (open in My Leads)"
+                        : null)
+                    }
                     href={unlocked.email ? `mailto:${unlocked.email}` : null}
                   />
                   <DetailItem

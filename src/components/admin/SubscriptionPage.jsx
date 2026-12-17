@@ -1,5 +1,5 @@
-import { useEffect, useState } from "react";
-import { Link } from "react-router-dom";
+import { useEffect, useRef, useState } from "react";
+import { Link, useSearchParams } from "react-router-dom";
 import {
   AlertCircle,
   BookmarkCheck,
@@ -39,9 +39,13 @@ export default function SubscriptionPage() {
   const [freePlan, setFreePlan] = useState(null);
   const [walletState, setWalletState] = useState(null);
   const [payments, setPayments] = useState([]);
+  const [gatewayConfig, setGatewayConfig] = useState(null);
   const [loading, setLoading] = useState(true);
   const [processingPkgId, setProcessingPkgId] = useState(null);
+  const [verifyingReturnOrder, setVerifyingReturnOrder] = useState(false);
   const [lastPurchaseNotice, setLastPurchaseNotice] = useState(null);
+  const [searchParams, setSearchParams] = useSearchParams();
+  const verifiedReturnOrdersRef = useRef(new Set());
 
   const [couponInputs, setCouponInputs] = useState({});
   const [appliedCoupons, setAppliedCoupons] = useState({});
@@ -63,6 +67,9 @@ export default function SubscriptionPage() {
       );
       setWalletState(walletRes);
       setPayments(payRes.payments || []);
+      if (plansRes.paymentGateway) {
+        setGatewayConfig(plansRes.paymentGateway);
+      }
     } catch (err) {
       toast.error(err.response?.data?.message || "Failed to load credit packages");
     } finally {
@@ -86,6 +93,9 @@ export default function SubscriptionPage() {
         );
         setWalletState(walletRes);
         setPayments(payRes.payments || []);
+        if (plansRes.paymentGateway) {
+          setGatewayConfig(plansRes.paymentGateway);
+        }
       })
       .catch((err) => {
         if (active) toast.error(err.response?.data?.message || "Failed to load credit packages");
@@ -97,6 +107,43 @@ export default function SubscriptionPage() {
       active = false;
     };
   }, []);
+
+  useEffect(() => {
+    const returnOrderId = (searchParams.get("order_id") || "").trim();
+    if (!returnOrderId || verifiedReturnOrdersRef.current.has(returnOrderId)) {
+      return;
+    }
+    verifiedReturnOrdersRef.current.add(returnOrderId);
+    setVerifyingReturnOrder(true);
+    creditService
+      .verifyPayment({ orderId: returnOrderId, gateway: "cashfree" })
+      .then(async (verifyRes) => {
+        if (verifyRes?.paymentStatus === "successful") {
+          setLastPurchaseNotice({
+            packageName: verifyRes?.payment?.packageName || verifyRes?.payment?.planName || "Credit Package",
+            searchCredits: verifyRes?.payment?.purchasedSearchCredits ?? 0,
+            saveCredits: verifyRes?.payment?.purchasedSaveCredits ?? 0,
+            newSearchBalance: verifyRes?.wallet?.searchCredits?.available,
+            newSaveBalance: verifyRes?.wallet?.saveCredits?.available,
+          });
+          toast.success(verifyRes.message || "Payment verified and credits added to your wallet!");
+        } else if (verifyRes?.paymentStatus === "pending") {
+          toast(verifyRes.message || "Payment is awaiting bank confirmation. Refresh shortly.");
+        }
+        await loadData(false);
+      })
+      .catch((verifyErr) => {
+        const msg = verifyErr.response?.data?.message || "Payment verification did not succeed. No credits were added.";
+        toast.error(msg);
+        loadData(false);
+      })
+      .finally(() => {
+        setVerifyingReturnOrder(false);
+        const next = new URLSearchParams(searchParams);
+        next.delete("order_id");
+        setSearchParams(next, { replace: true });
+      });
+  }, [searchParams, setSearchParams]);
 
   const handleApplyCoupon = async (pkg) => {
     const code = (couponInputs[pkg.id] || "").trim().toUpperCase();
@@ -138,6 +185,153 @@ export default function SubscriptionPage() {
     toast("Coupon removed.");
   };
 
+  const handleVerifiedSuccess = async (pkg, verifyRes) => {
+    setAppliedCoupons((p) => {
+      const copy = { ...p };
+      delete copy[pkg.id];
+      return copy;
+    });
+    setCouponInputs((p) => ({ ...p, [pkg.id]: "" }));
+    setLastPurchaseNotice({
+      packageName: pkg.name,
+      searchCredits: pkg.searchCredits,
+      saveCredits: pkg.saveCredits,
+      newSearchBalance: verifyRes?.wallet?.searchCredits?.available,
+      newSaveBalance: verifyRes?.wallet?.saveCredits?.available,
+    });
+    toast.success(verifyRes.message || "Payment verified and credits added to your wallet!");
+    await loadData(false);
+  };
+
+  const launchRazorpayCheckout = async (pkg, order) => {
+    const scriptLoaded = await creditService.loadRazorpayCheckoutScript();
+    if (!scriptLoaded || !window.Razorpay) {
+      toast.error("Unable to load Razorpay Checkout. Check your internet connection.");
+      setProcessingPkgId(null);
+      return;
+    }
+
+    let paymentHandled = false;
+    const options = {
+      key: order.keyId,
+      amount: order.amount,
+      currency: order.currency || "INR",
+      name: "BizHynt",
+      description: `${pkg.name} (${pkg.searchCredits} Search + ${pkg.saveCredits} Save Credits)`,
+      order_id: order.orderId,
+      prefill: {
+        name: order.prefill?.name || user?.name || "",
+        email: order.prefill?.email || user?.email || "",
+      },
+      theme: { color: "#2563EB" },
+      modal: {
+        ondismiss: async () => {
+          if (!paymentHandled) {
+            try {
+              await creditService.removeCoupon({ orderId: order.orderId });
+            } catch {
+              // ignore
+            }
+          }
+          setProcessingPkgId(null);
+        },
+      },
+      handler: async (response) => {
+        paymentHandled = true;
+        try {
+          const verifyRes = await creditService.verifyPayment({
+            gateway: "razorpay",
+            razorpay_order_id: response.razorpay_order_id,
+            razorpay_payment_id: response.razorpay_payment_id,
+            razorpay_signature: response.razorpay_signature,
+          });
+          await handleVerifiedSuccess(pkg, verifyRes);
+        } catch (verifyErr) {
+          toast.error(
+            verifyErr.response?.data?.message || "Payment verification failed. No credits were added."
+          );
+        } finally {
+          setProcessingPkgId(null);
+        }
+      },
+    };
+
+    const rzp = new window.Razorpay(options);
+    rzp.on("payment.failed", async (failResp) => {
+      paymentHandled = true;
+      const errInfo = failResp?.error || {};
+      try {
+        await creditService.reportPaymentFailure({
+          gateway: "razorpay",
+          razorpay_order_id: order.orderId,
+          razorpay_payment_id: errInfo.metadata?.payment_id || "",
+          reason: errInfo.description || errInfo.reason || "Payment failed",
+        });
+      } catch {
+        // ignore
+      }
+      toast.error(errInfo.description || "Payment failed. No credits were added.");
+      setProcessingPkgId(null);
+      loadData(false);
+    });
+
+    rzp.open();
+  };
+
+  const launchCashfreeCheckout = async (pkg, order) => {
+    const scriptLoaded = await creditService.loadCashfreeCheckoutScript();
+    if (!scriptLoaded || !window.Cashfree) {
+      toast.error("Unable to load Cashfree Checkout SDK. Check your internet connection.");
+      setProcessingPkgId(null);
+      return;
+    }
+
+    const cashfree = window.Cashfree({
+      mode: order.cashfreeMode === "production" ? "production" : "sandbox",
+    });
+
+    const result = await cashfree.checkout({
+      paymentSessionId: order.paymentSessionId,
+      redirectTarget: "_modal",
+    });
+
+    try {
+      const verifyRes = await creditService.verifyPayment({
+        gateway: "cashfree",
+        orderId: order.orderId,
+      });
+
+      if (verifyRes?.paymentStatus === "successful") {
+        await handleVerifiedSuccess(pkg, verifyRes);
+        return;
+      }
+
+      if (verifyRes?.paymentStatus === "pending") {
+        if (result?.error) {
+          await creditService.reportPaymentFailure({
+            gateway: "cashfree",
+            orderId: order.orderId,
+            status: "cancelled",
+            reason: result.error.message || "Checkout closed before payment completion.",
+          });
+          toast("Checkout cancelled. No credits were charged.");
+        } else {
+          toast(verifyRes.message || "Payment is pending confirmation. Your wallet will update once settled.");
+        }
+        await loadData(false);
+      }
+    } catch (verifyErr) {
+      const statusMsg =
+        verifyErr.response?.data?.message ||
+        result?.error?.message ||
+        "Payment was not completed. No credits were added.";
+      toast.error(statusMsg);
+      await loadData(false);
+    } finally {
+      setProcessingPkgId(null);
+    }
+  };
+
   const handlePurchase = async (pkg) => {
     if (processingPkgId) return;
     setProcessingPkgId(pkg.id);
@@ -145,95 +339,17 @@ export default function SubscriptionPage() {
     const couponCode = applied?.pricing?.couponCode || undefined;
 
     try {
-      const scriptLoaded = await creditService.loadRazorpayCheckoutScript();
-      if (!scriptLoaded || !window.Razorpay) {
-        toast.error("Unable to load Razorpay Checkout. Check your internet connection.");
-        setProcessingPkgId(null);
-        return;
-      }
-
       const order = await creditService.createPaymentOrder({
         planId: pkg.id,
         ...(couponCode ? { couponCode } : {}),
       });
 
-      let paymentHandled = false;
-      const options = {
-        key: order.keyId,
-        amount: order.amount,
-        currency: order.currency || "INR",
-        name: "BizHynt",
-        description: `${pkg.name} (${pkg.searchCredits} Search + ${pkg.saveCredits} Save Credits)`,
-        order_id: order.orderId,
-        prefill: {
-          name: order.prefill?.name || user?.name || "",
-          email: order.prefill?.email || user?.email || "",
-        },
-        theme: { color: "#2563EB" },
-        modal: {
-          ondismiss: async () => {
-            if (!paymentHandled) {
-              try {
-                await creditService.removeCoupon({ orderId: order.orderId });
-              } catch {
-                // ignore
-              }
-            }
-            setProcessingPkgId(null);
-          },
-        },
-        handler: async (response) => {
-          paymentHandled = true;
-          try {
-            const verifyRes = await creditService.verifyPayment({
-              razorpay_order_id: response.razorpay_order_id,
-              razorpay_payment_id: response.razorpay_payment_id,
-              razorpay_signature: response.razorpay_signature,
-            });
-            setAppliedCoupons((p) => {
-              const copy = { ...p };
-              delete copy[pkg.id];
-              return copy;
-            });
-            setCouponInputs((p) => ({ ...p, [pkg.id]: "" }));
-            setLastPurchaseNotice({
-              packageName: pkg.name,
-              searchCredits: pkg.searchCredits,
-              saveCredits: pkg.saveCredits,
-              newSearchBalance: verifyRes?.wallet?.searchCredits?.available,
-              newSaveBalance: verifyRes?.wallet?.saveCredits?.available,
-            });
-            toast.success(verifyRes.message || "Payment verified and credits added to your wallet!");
-            await loadData(false);
-          } catch (verifyErr) {
-            toast.error(
-              verifyErr.response?.data?.message || "Payment verification failed. No credits were added."
-            );
-          } finally {
-            setProcessingPkgId(null);
-          }
-        },
-      };
-
-      const rzp = new window.Razorpay(options);
-      rzp.on("payment.failed", async (failResp) => {
-        paymentHandled = true;
-        const errInfo = failResp?.error || {};
-        try {
-          await creditService.reportPaymentFailure({
-            razorpay_order_id: order.orderId,
-            razorpay_payment_id: errInfo.metadata?.payment_id || "",
-            reason: errInfo.description || errInfo.reason || "Payment failed",
-          });
-        } catch {
-          // ignore
-        }
-        toast.error(errInfo.description || "Payment failed. No credits were added.");
-        setProcessingPkgId(null);
-        loadData(false);
-      });
-
-      rzp.open();
+      const resolvedGateway = order.gateway || gatewayConfig?.activeGateway || "cashfree";
+      if (resolvedGateway === "razorpay") {
+        await launchRazorpayCheckout(pkg, order);
+      } else {
+        await launchCashfreeCheckout(pkg, order);
+      }
     } catch (err) {
       toast.error(err.response?.data?.message || "Failed to initiate purchase");
       setProcessingPkgId(null);
@@ -243,6 +359,8 @@ export default function SubscriptionPage() {
   const wallet = walletState?.wallet;
   const legacySub = walletState?.subscription;
   const purchaseSummary = walletState?.purchaseSummary || {};
+  const activeGatewayLabel =
+    (gatewayConfig?.activeGateway || "cashfree") === "razorpay" ? "Razorpay" : "Cashfree";
 
   return (
     <div className="page-shell w-full min-w-0">
@@ -251,7 +369,7 @@ export default function SubscriptionPage() {
           <div className="eyebrow">Pay-As-You-Go Credits</div>
           <h1 className="page-title">Buy Credits</h1>
           <p className="page-description">
-            Top up your Search Credits and Save Credits anytime with Razorpay. Purchased credits stack cleanly in your wallet.
+            Top up your Search Credits and Save Credits anytime with {activeGatewayLabel}. Purchased credits stack cleanly in your wallet.
           </p>
         </div>
 
@@ -260,6 +378,13 @@ export default function SubscriptionPage() {
           Credit Wallet & History
         </Link>
       </div>
+
+      {verifyingReturnOrder && (
+        <div className="flex items-center gap-2 rounded-2xl border border-blue-200 bg-blue-50 px-4 py-3 text-xs font-semibold text-[#0B1528] dark:border-blue-800/60 dark:bg-blue-950/30 dark:text-blue-100">
+          <Loader2 size={16} className="animate-spin text-[#2563EB]" />
+          Verifying your payment status securely with {activeGatewayLabel}...
+        </div>
+      )}
 
       {/* Mandatory Pay-As-You-Go Value Proposition Banner */}
       <div className="flex items-start gap-3 rounded-2xl border border-blue-200 bg-blue-50/80 px-4 py-3.5 text-xs font-medium text-[#0B1528] dark:border-blue-900/50 dark:bg-blue-950/30 dark:text-blue-100">
@@ -529,7 +654,7 @@ export default function SubscriptionPage() {
                     {isBusy ? (
                       <>
                         <Loader2 size={16} className="animate-spin" />
-                        Opening Razorpay Checkout...
+                        Opening {activeGatewayLabel} Checkout...
                       </>
                     ) : (
                       <>
@@ -549,7 +674,7 @@ export default function SubscriptionPage() {
       <div className="flex items-start gap-2.5 rounded-xl border border-blue-100 bg-blue-50/60 px-4 py-3 text-xs text-slate-700 dark:border-blue-900/40 dark:bg-blue-950/20 dark:text-slate-300">
         <ShieldCheck size={16} className="mt-0.5 shrink-0 text-[#2563EB]" />
         <span>
-          One-time payment in INR via Razorpay. Credits are added only after verified backend payment signature confirmation and never expire.
+          One-time payment in INR via {activeGatewayLabel}. Credits are added only after verified backend payment confirmation and never expire.
         </span>
       </div>
 
@@ -598,7 +723,7 @@ export default function SubscriptionPage() {
                     </p>
                   )}
                   <p className="break-all font-mono text-[11px] text-slate-400">
-                    {p.razorpayOrderId} · {formatDate(p.paidAt || p.createdAt)}
+                    {(p.gateway || "cashfree").toUpperCase()} · {p.gatewayOrderId || p.razorpayOrderId} · {formatDate(p.paidAt || p.createdAt)}
                   </p>
                 </div>
               ))}
@@ -641,7 +766,10 @@ export default function SubscriptionPage() {
                           )}
                         </td>
                         <td className="font-mono text-xs text-slate-600 dark:text-slate-300">
-                          {p.razorpayOrderId}
+                          <div>{p.gatewayOrderId || p.razorpayOrderId}</div>
+                          <span className="inline-flex rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-semibold uppercase text-slate-600 dark:bg-slate-800 dark:text-slate-300">
+                            {p.gateway || (p.razorpayOrderId ? "razorpay" : "cashfree")}
+                          </span>
                         </td>
                         <td className="text-right text-xs font-bold">
                           ₹{Number(p.amountInr || 0).toFixed(2)}

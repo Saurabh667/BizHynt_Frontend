@@ -115,6 +115,16 @@ const getAdminSubscriptions = async (params = {}) => {
   return response.data;
 };
 
+const getPaymentGatewayConfig = async () => {
+  const response = await api.get("/admin/payments/gateway");
+  return response.data;
+};
+
+const updatePaymentGatewayConfig = async (payload) => {
+  const response = await api.patch("/admin/payments/gateway", payload);
+  return response.data;
+};
+
 const getAdminPayments = async (params = {}) => {
   const response = await api.get("/admin/payments", { params });
   return response.data;
@@ -223,6 +233,8 @@ const adminService = {
   getLeadUsageStats,
   getCreditConfig,
   updateCreditConfig,
+  getPaymentGatewayConfig,
+  updatePaymentGatewayConfig,
   getAdminPlans,
   createAdminPlan,
   updateAdminPlan,

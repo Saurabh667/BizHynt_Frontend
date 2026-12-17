@@ -25,6 +25,7 @@ const PAYMENT_STATUS_STYLES = {
   created: "bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300",
   pending: "bg-amber-50 text-amber-700 dark:bg-amber-500/15 dark:text-amber-300",
   failed: "bg-red-50 text-red-700 dark:bg-red-500/15 dark:text-red-300",
+  cancelled: "bg-slate-200 text-slate-700 dark:bg-slate-700 dark:text-slate-200",
   refunded: "bg-purple-50 text-purple-700 dark:bg-purple-500/15 dark:text-purple-300",
 };
 
@@ -368,7 +369,8 @@ export default function CreditWallet() {
                 <tr>
                   <th>Date</th>
                   <th>Plan</th>
-                  <th>Razorpay Order ID</th>
+                  <th>Gateway</th>
+                  <th>Order ID</th>
                   <th>Payment ID</th>
                   <th className="text-right">Amount</th>
                   <th>Status</th>
@@ -377,7 +379,7 @@ export default function CreditWallet() {
               <tbody>
                 {loadingPay ? (
                   <tr>
-                    <td colSpan="6" className="px-6 py-12 text-center text-sm text-slate-500">
+                    <td colSpan="7" className="px-6 py-12 text-center text-sm text-slate-500">
                       <span className="inline-flex items-center gap-2">
                         <Loader2 size={16} className="animate-spin" />
                         Loading payment history...
@@ -386,7 +388,7 @@ export default function CreditWallet() {
                   </tr>
                 ) : payments.length === 0 ? (
                   <tr>
-                    <td colSpan="6" className="px-6 py-12 text-center text-sm text-slate-500">
+                    <td colSpan="7" className="px-6 py-12 text-center text-sm text-slate-500">
                       No payment records yet.
                     </td>
                   </tr>
@@ -399,11 +401,16 @@ export default function CreditWallet() {
                       <td className="font-semibold text-slate-800 dark:text-slate-200">
                         {p.planName || p.planCode || "Pro Plan"}
                       </td>
+                      <td>
+                        <span className="inline-flex rounded bg-slate-100 px-2 py-0.5 text-[11px] font-semibold uppercase text-slate-700 dark:bg-slate-800 dark:text-slate-300">
+                          {p.gateway || (p.razorpayOrderId ? "razorpay" : "cashfree")}
+                        </span>
+                      </td>
                       <td className="font-mono text-xs text-slate-600 dark:text-slate-300">
-                        {p.razorpayOrderId}
+                        {p.gatewayOrderId || p.razorpayOrderId}
                       </td>
                       <td className="font-mono text-xs text-slate-500">
-                        {p.razorpayPaymentId || "—"}
+                        {p.gatewayPaymentId || p.razorpayPaymentId || "—"}
                       </td>
                       <td className="text-right font-bold text-[#0B1528] dark:text-white">
                         ₹{Number(p.amountInr || 0).toFixed(2)}

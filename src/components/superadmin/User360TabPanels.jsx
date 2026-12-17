@@ -175,7 +175,11 @@ export function SubscriptionTab({ summary, onOpenManage }) {
             ["Expiry / Renewal Date", formatDateTime(cur?.endsAt)],
             [
               "Payment Reference",
-              cur?.razorpayPaymentId || cur?.razorpayOrderId || (summary?.isManuallyAssigned ? "Manual Admin Assignment" : "—"),
+              cur?.gatewayPaymentId ||
+                cur?.gatewayOrderId ||
+                cur?.razorpayPaymentId ||
+                cur?.razorpayOrderId ||
+                (summary?.isManuallyAssigned ? "Manual Admin Assignment" : "—"),
             ],
             ["Auto-Renewal", summary?.autoRenewalSupported ? "Enabled" : "Manual Cycle (One-time Orders)"],
           ].map(([k, v]) => (
@@ -244,7 +248,7 @@ export function SubscriptionTab({ summary, onOpenManage }) {
                         <td><span className="badge badge-neutral capitalize">{s.status}</span></td>
                         <td className="text-xs">{s.allocatedSearchCredits} Search / {s.allocatedSaveCredits} Save</td>
                         <td className="font-semibold">{formatInr(s.pricePaidInr)}</td>
-                        <td className="font-mono text-[11px]">{s.razorpayOrderId || "Manual"}</td>
+                        <td className="font-mono text-[11px]">{s.gatewayOrderId || s.razorpayOrderId || "Manual"}</td>
                         <td className="text-xs text-slate-500">{formatDateTime(s.startsAt)}</td>
                         <td className="text-xs text-slate-500">{formatDateTime(s.endsAt)}</td>
                       </tr>
@@ -774,9 +778,13 @@ export function PaymentsCouponsTab({ userId, paymentSummary, couponHistory = [],
                       {p.status}
                     </span>
                   </div>
-                  <p className="break-all font-mono text-[11px] text-slate-500">Order: {p.razorpayOrderId}</p>
-                  {p.razorpayPaymentId && (
-                    <p className="break-all font-mono text-[11px] text-slate-500">Pay: {p.razorpayPaymentId}</p>
+                  <p className="break-all font-mono text-[11px] text-slate-500">
+                    {(p.gateway || (p.razorpayOrderId ? "razorpay" : "cashfree")).toUpperCase()} Order: {p.gatewayOrderId || p.razorpayOrderId}
+                  </p>
+                  {(p.gatewayPaymentId || p.razorpayPaymentId) && (
+                    <p className="break-all font-mono text-[11px] text-slate-500">
+                      Pay: {p.gatewayPaymentId || p.razorpayPaymentId}
+                    </p>
                   )}
                   <div className="flex flex-wrap justify-between gap-2 pt-1">
                     <span>
@@ -804,7 +812,7 @@ export function PaymentsCouponsTab({ userId, paymentSummary, couponHistory = [],
                   <thead>
                     <tr>
                       <th>ID</th>
-                      <th>Razorpay References</th>
+                      <th>Gateway References</th>
                       <th>Plan</th>
                       <th>Original</th>
                       <th>Discount</th>
@@ -819,8 +827,13 @@ export function PaymentsCouponsTab({ userId, paymentSummary, couponHistory = [],
                       <tr key={p.id}>
                         <td className="font-semibold">#{p.id}</td>
                         <td className="font-mono text-[11px]">
-                          <div>{p.razorpayOrderId}</div>
-                          {p.razorpayPaymentId && <div className="text-slate-500">{p.razorpayPaymentId}</div>}
+                          <div className="mb-0.5 text-[10px] font-bold uppercase text-slate-400">
+                            {p.gateway || (p.razorpayOrderId ? "razorpay" : "cashfree")}
+                          </div>
+                          <div>{p.gatewayOrderId || p.razorpayOrderId}</div>
+                          {(p.gatewayPaymentId || p.razorpayPaymentId) && (
+                            <div className="text-slate-500">{p.gatewayPaymentId || p.razorpayPaymentId}</div>
+                          )}
                         </td>
                         <td className="text-xs font-medium">{p.planName}</td>
                         <td className="text-xs">{formatInr(p.originalAmountInr)}</td>
@@ -888,7 +901,7 @@ export function PaymentsCouponsTab({ userId, paymentSummary, couponHistory = [],
                     <b>{formatInr(r.finalAmountInr)}</b>
                   </p>
                   <p className="text-[11px] text-slate-400">
-                    {r.razorpayOrderId} · {formatDateTime(r.redeemedAt || r.createdAt)}
+                    {r.gatewayOrderId || r.razorpayOrderId} · {formatDateTime(r.redeemedAt || r.createdAt)}
                   </p>
                 </div>
               ))}
@@ -914,7 +927,7 @@ export function PaymentsCouponsTab({ userId, paymentSummary, couponHistory = [],
                         <td>{formatInr(r.originalAmountInr)}</td>
                         <td className="font-semibold text-emerald-700 dark:text-emerald-300">-{formatInr(r.discountAmountInr)}</td>
                         <td className="font-bold">{formatInr(r.finalAmountInr)}</td>
-                        <td className="font-mono text-[11px]">{r.razorpayOrderId || `Pay #${r.paymentId}`}</td>
+                        <td className="font-mono text-[11px]">{r.gatewayOrderId || r.razorpayOrderId || `Pay #${r.paymentId}`}</td>
                         <td><span className="badge badge-neutral capitalize">{r.status}</span></td>
                         <td className="whitespace-nowrap text-xs text-slate-500">{formatDateTime(r.redeemedAt || r.createdAt)}</td>
                       </tr>
@@ -935,7 +948,7 @@ export function PaymentsCouponsTab({ userId, paymentSummary, couponHistory = [],
       >
         <div className="space-y-4 text-sm">
           <p className="text-xs text-slate-600 dark:text-slate-300">
-            Marks payment <b>{refundTarget?.razorpayOrderId}</b> ({formatInr(refundTarget?.amountInr)}) as <b>refunded</b>, reverses unconsumed cycle subscription credits, and reverses any coupon redemption.
+            Marks payment <b>{refundTarget?.gatewayOrderId || refundTarget?.razorpayOrderId}</b> ({formatInr(refundTarget?.amountInr)}) as <b>refunded</b>, reverses unconsumed cycle subscription credits, and reverses any coupon redemption.
           </p>
           <textarea
             rows={2}
