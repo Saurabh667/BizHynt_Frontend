@@ -193,6 +193,7 @@ export default function Navbar({ onMenuClick = () => {} }) {
             <Menu size={18} />
           </button>
 
+
           {/* TITLE */}
 
           <div className="min-w-0">
@@ -364,13 +365,13 @@ export default function Navbar({ onMenuClick = () => {} }) {
               SEARCH
           ====================================== */}
 
-          <button
+          {/* <button
             onClick={() => nav('/admin/leads')}
             className="icon-btn hidden sm:inline-flex"
             title="Search leads"
           >
             <Search size={18} />
-          </button>
+          </button> */}
 
           {/* =====================================
               NOTIFICATIONS
