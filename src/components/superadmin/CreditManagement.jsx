@@ -18,10 +18,12 @@ import {
   Ticket,
   Trash2,
   Users,
+  Sparkles,
 } from "lucide-react";
 import toast from "react-hot-toast";
 
 import adminService from "../../services/adminService";
+import AISettingsPanel from "./AISettingsPanel";
 import CouponManagementPanel from "./CouponManagementPanel";
 import Modal from "../common/Modal";
 import SelectField from "../common/SelectField";
@@ -555,6 +557,7 @@ export default function CreditManagement() {
           { id: "plans", label: "Credit Packages & Free Config", icon: Sliders },
           { id: "coupons", label: "Coupon Management", icon: Ticket },
           { id: "billing", label: "Purchases & Payments", icon: Receipt },
+          { id: "ai", label: "AI Sales Assistant", icon: Sparkles },
           { id: "api", label: "Google API Cost Monitor", icon: Activity },
         ].map((tab) => {
           const Icon = tab.icon;
@@ -1393,6 +1396,9 @@ export default function CreditManagement() {
           </section>
         </div>
       )}
+
+      {/* TAB: AI SALES ASSISTANT CONTROLS */}
+      {activeTab === "ai" && <AISettingsPanel />}
 
       {/* MANUAL CREDIT ADJUSTMENT MODAL */}
       <Modal

@@ -17,6 +17,7 @@ import toast from "react-hot-toast";
 import useAuthStore from "../../store/authStore";
 import ConfirmDialog from "../common/ConfirmDialog";
 import SelectField from "../common/SelectField";
+import AISalesAssistant from "./ai/AISalesAssistant";
 import { useBatchEnrichmentPolling } from "../../hooks/useBatchEnrichmentPolling";
 import {
   applyBatchEnrichmentResultToLead,
@@ -1609,6 +1610,8 @@ function LeadDetails() {
             )}
           </div>
         </section>
+
+        <AISalesAssistant key={lead.id} lead={lead} />
       </div>
 
 

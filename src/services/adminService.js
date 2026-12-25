@@ -214,6 +214,16 @@ const getAdminUserTimeline = async (userId, params = {}) => {
   return response.data;
 };
 
+const getAdminAIConfig = async () => {
+  const response = await api.get("/admin/ai/config");
+  return response.data;
+};
+
+const updateAdminAIConfig = async (payload) => {
+  const response = await api.patch("/admin/ai/config", payload);
+  return response.data;
+};
+
 const adminService = {
   getAuditLogs,
   getUserProfile,
@@ -260,6 +270,8 @@ const adminService = {
   getAdminUserTransactions,
   getAdminUserPayments,
   getAdminUserTimeline,
+  getAdminAIConfig,
+  updateAdminAIConfig,
 };
 
 export default adminService;
